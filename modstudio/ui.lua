@@ -979,6 +979,29 @@ local function envToggle(lbl, f, tip)
 	end }
 end
 
+-- Extra object flags (Instagib, No grab, raw bits): Mod Studio keeps these and
+-- writes them into the exported .tbm, since scripts can't set them in game.
+local function flagToggle(def)
+	return { kind = "toggle", label = def.title, tip = def.tip,
+		get = function() return MS.primary and MS.hasFlagBits(MS.objFlags(MS.primary), def.bits) or false end,
+		set = function(v)
+			MS.pushUndo(def.title)
+			for _, idx in ipairs(MS.selList()) do MS.setObjFlagBits(idx, def.bits, v) end
+			UI.requestRefresh()
+		end }
+end
+
+local function flagNumber()
+	return { kind = "num", label = "Other flag bits", step = 1, int = true, min = 0,
+		tip = "The raw extra flag number written to the .tbm (static not included). 6 = Instagib, 16 = No grab; 1, 32 and 64 are used by some mods but their meaning isn't known",
+		get = function() return MS.primary and MS.objFlags(MS.primary) or 0 end,
+		set = function(v)
+			MS.pushUndo("Object flags")
+			for _, idx in ipairs(MS.selList()) do MS.setObjFlags(idx, v) end
+			UI.requestRefresh()
+		end }
+end
+
 local function colorSlider(lbl, f)
 	return { kind = "slider", label = lbl, min = 0, max = 255,
 		get = function() local o = prim(); return o and (o[f] or 0) * 255 or 0 end,
@@ -1205,6 +1228,10 @@ local function objPhysicsEntries()
 	local isTri = MS.selSingleTri() ~= nil
 	return {
 		envToggle("Static (fixed in place)", "static", "Static objects never move. Turn off for things that fall and can be pushed"),
+		flagToggle(MS.OBJ_FLAGS[1]),
+		flagToggle(MS.OBJ_FLAGS[2]),
+		flagNumber(),
+		{ kind = "hint", rows = 1, scale = "small", label = "Instagib and No grab work in exported mods, not in Test" },
 		{ kind = "header", label = "Material presets" },
 		{ kind = "buttons", items = materialButtons(1, 4) },
 		{ kind = "buttons", items = materialButtons(5, 7) },

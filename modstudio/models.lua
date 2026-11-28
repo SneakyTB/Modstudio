@@ -863,36 +863,75 @@ function MS.readModelLines(name)
 	return found
 end
 
+-- Lines that start a new section of a .tbm (and so end the gamerule section).
+-- Rule lines can be indented or not: about a tenth of installed mods write
+-- "engagedistance 180" flush left under "gamerule".
+local TBM_SECTIONS = { body = true, joint = true, env_obj = true, env_obj_joint = true, player = true,
+	gamerule = true, version = true, world_shader = true }
+
+-- Short rule names some older mods use. Only ones whose meaning is certain;
+-- anything else the game doesn't know is skipped.
+MS.RULE_ALIASES = { ed = "engagedistance", eh = "engageheight", mf = "matchframes", tf = "turnframes",
+	ds = "dojosize" }
+
 function MS.readTbmRules(name)
 	local text = MS.readBytes(tbmPath(name))
 	if (not text) then return nil end
-	local rules, inRules = {}, false
+	local rules, order, inRules = {}, {}, false
 	for raw in text:gmatch("[^\n]+") do
 		local line = raw:gsub("\r$", "")
-		if (line:match("^gamerule%s*$")) then
+		-- Some mods indent everything, section lines included.
+		local word = line:match("^%s*(%S+)")
+		if (word == "gamerule") then
 			inRules = true
-		elseif (line:match("^%S")) then
-			inRules = false
+		elseif (word and (TBM_SECTIONS[word] or word:sub(1, 1) == "#")) then
+			if (word:sub(1, 1) ~= "#") then inRules = false end
 		elseif (inRules) then
-			local k, v = line:match("^%s+(%S+)%s+(.-)%s*$")
-			if (not k) then k, v = line:match("^%s+(%S+)%s*$"), "" end
-			if (k and k ~= "mod") then rules[k] = v end
+			local k, v = line:match("^%s*(%S+)%s+(.-)%s*$")
+			if (not k) then k, v = line:match("^%s*(%S+)%s*$"), "" end
+			if (k and k:sub(1, 1) ~= "#" and k ~= "mod") then
+				k = k:lower()
+				if (rules[k] == nil) then table.insert(order, k) end
+				rules[k] = v
+			end
 		end
 	end
-	return rules
+	return rules, order
 end
 
+-- The rule name the game knows for a .tbm key, or nil if it knows neither the
+-- key nor a certain alias of it (stray lines such as use_model, typos).
+local function gameRuleName(k)
+	local function known(n)
+		local ok, v = pcall(get_gamerule, n)
+		return ok and v ~= nil
+	end
+	if (known(k)) then return k end
+	local a = MS.RULE_ALIASES[k]
+	if (a and known(a)) then return a end
+	return nil
+end
+
+-- Applies a .tbm's gamerule section. Returns how many rules changed and the
+-- keys that were skipped because the game doesn't know them.
 function MS.applyTbmRules(name)
-	local rules = MS.readTbmRules(name)
-	if (not rules) then return 0 end
-	local n = 0
-	for k, v in pairs(rules) do
-		if (tostring(MS.getRule(k)) ~= v) then
-			MS.setRule(k, v)
+	local rules, order = MS.readTbmRules(name)
+	if (not rules) then return 0, {} end
+	local n, skipped = 0, {}
+	for _, k in ipairs(order) do
+		local v = rules[k]
+		local rn = gameRuleName(k)
+		if (not rn) then
+			table.insert(skipped, k)
+		elseif (tostring(MS.getRule(rn)) ~= v) then
+			MS.setRule(rn, v)
 			n = n + 1
 		end
 	end
-	return n
+	if (#skipped > 0) then
+		echo("Mod Studio: skipped unknown rule" .. (#skipped == 1 and "" or "s") .. " in " .. tostring(name) .. ": " .. table.concat(skipped, ", "))
+	end
+	return n, skipped
 end
 
 MS.assetCache = MS.assetCache or nil
@@ -1025,8 +1064,154 @@ function MS.writeManifest(written)
 	return path
 end
 
+-- ---------------------------------------------------------------------------
+-- Object flags. The game's scripts can only set "static" (flag 8); every other
+-- bit of an env_obj's "flag" line is invisible to scripts, so Mod Studio keeps
+-- the extra bits itself (meta.flags, or tri.flags for a triangle) and writes
+-- them into the exported .tbm. Names from the game's own World Builder script:
+-- 6 = Instagib, 16 = No grab. Bits 1, 32 and 64 appear in some mods but their
+-- meaning isn't known. These don't take effect in Test mode, only in exports.
+-- ---------------------------------------------------------------------------
+MS.STATIC_FLAG = 8
+MS.OBJ_FLAGS = {
+	{ bits = 6, title = "Instagib", tip = "Touching it wrecks a fighter (the sword-tip flag). Exported mods only, not Test" },
+	{ bits = 16, title = "No grab", tip = "Fighters can't grab it. Exported mods only, not Test" }
+}
+
+local function hasBits(n, bits)
+	for _, b in ipairs({ 1, 2, 4, 8, 16, 32, 64, 128 }) do
+		if (bits % (b * 2) >= b and n % (b * 2) < b) then return false end
+	end
+	return true
+end
+MS.hasFlagBits = hasBits
+
+local function withBits(n, bits, on)
+	local out = 0
+	for _, b in ipairs({ 1, 2, 4, 8, 16, 32, 64, 128 }) do
+		local inN, inBits = n % (b * 2) >= b, bits % (b * 2) >= b
+		local keep = inN
+		if (inBits) then keep = on end
+		if (keep) then out = out + b end
+	end
+	return out
+end
+
+-- The extra (non-static) flag bits Mod Studio holds for an object.
+function MS.objFlags(idx)
+	local m = MS.meta[idx]
+	if (not m) then return 0 end
+	local t = m.tri and MS.tris[m.tri]
+	if (t) then return t.flags or 0 end
+	return m.flags or 0
+end
+
+function MS.setObjFlags(idx, n)
+	n = withBits(math.max(0, math.floor(tonumber(n) or 0)), MS.STATIC_FLAG, false)
+	MS.meta[idx] = MS.meta[idx] or {}
+	local m = MS.meta[idx]
+	local t = m.tri and MS.tris[m.tri]
+	if (t) then t.flags = n ~= 0 and n or nil else m.flags = n ~= 0 and n or nil end
+	MS.changed = true
+	MS.changedSinceAutosave = true
+end
+
+function MS.setObjFlagBits(idx, bits, on)
+	MS.setObjFlags(idx, withBits(MS.objFlags(idx), bits, on))
+end
+
+-- Rewrites each env_obj's "flag" line in an exported .tbm to add the extra bits.
+function MS.writeFlagLines(written)
+	local want, total = {}, 0
+	for idx in pairs(MS.objs) do
+		local f = MS.objFlags(idx)
+		if (f ~= 0) then want[idx] = f; total = total + 1 end
+	end
+	if (total == 0) then return 0 end
+	written = MS.normExport(written)
+	local path = tbmPath(written)
+	local text = MS.readBytes(path)
+	if (not text) then return 0, "couldn't read " .. path end
+	local eol = text:find("\r\n", 1, true) and "\r\n" or "\n"
+	local lines, endsNl = splitLines(text)
+	local out, cur, wrote, patched = {}, nil, false, 0
+	local function closeBlock()
+		if (cur and not wrote) then
+			table.insert(out, "   flag " .. cur)
+			patched = patched + 1
+		end
+		cur, wrote = nil, false
+	end
+	for _, raw in ipairs(lines) do
+		local line = raw:gsub("\r$", "")
+		local n = line:match("^env_obj%s+(%d+)%s*$")
+		if (n or line:match("^%S")) then
+			closeBlock()
+			if (n) then cur = want[tonumber(n)] end
+			table.insert(out, line)
+		elseif (cur and line:match("^%s+flag%s+%-?%d+")) then
+			local old = tonumber(line:match("^%s+flag%s+(%-?%d+)")) or 0
+			local static = hasBits(old, MS.STATIC_FLAG) and MS.STATIC_FLAG or 0
+			table.insert(out, (line:match("^(%s+)")) .. "flag " .. (withBits(cur, MS.STATIC_FLAG, false) + static))
+			wrote = true
+			patched = patched + 1
+		else
+			table.insert(out, line)
+		end
+	end
+	closeBlock()
+	local joined = table.concat(out, eol) .. (endsNl and eol or "")
+	if (not MS.writeBytes(path, joined)) then return 0, "couldn't write " .. path end
+	if (patched < total) then
+		return patched, (total - patched) .. " flagged object(s) weren't found in the exported file"
+	end
+	return patched
+end
+
+-- After importing a .tbm: keep each object's extra flag bits so they survive
+-- the next export (the game's import drops them).
+function MS.readFlagLines(name)
+	local text = MS.readBytes(tbmPath(name))
+	if (not text) then return 0 end
+	local blocks, cur = {}, nil
+	for raw in text:gmatch("[^\n]+") do
+		local line = raw:gsub("\r$", "")
+		local n = line:match("^env_obj%s+(%d+)%s*$")
+		if (n) then
+			cur = { num = tonumber(n), flag = 0 }
+			table.insert(blocks, cur)
+		elseif (line:match("^%S")) then
+			cur = nil
+		elseif (cur) then
+			local f = line:match("^%s+flag%s+(%-?%d+)")
+			if (f) then cur.flag = tonumber(f) or 0 end
+		end
+	end
+	local indices = MS.sortedKeys(MS.objs)
+	local byOrder = #indices == #blocks
+	local found = 0
+	for i, b in ipairs(blocks) do
+		local idx = byOrder and indices[i] or (MS.objs[b.num] and b.num or nil)
+		local extra = withBits(math.max(0, b.flag), MS.STATIC_FLAG, false)
+		if (idx and extra ~= 0) then
+			MS.setObjFlags(idx, extra)
+			found = found + 1
+		end
+	end
+	return found
+end
+
 function MS.afterExport(written)
 	local parts = {}
+	local okf, nf, errf = pcall(MS.writeFlagLines, written)
+	if (not okf) then errf, nf = nf, 0 end
+	if (nf and nf > 0) then
+		table.insert(parts, nf .. " object flag" .. (nf == 1 and "" or "s") .. " written")
+	end
+	if (errf) then
+		table.insert(parts, "flags: " .. tostring(errf))
+		echo("Mod Studio: " .. tostring(errf))
+	end
 	local ok, patched, err = pcall(MS.writeModelLines, written)
 	if (not ok) then
 		err, patched = patched, 0

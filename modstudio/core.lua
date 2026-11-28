@@ -2835,16 +2835,37 @@ function MS.exportMod(name)
 	return nil
 end
 
+-- Imports a .tbm into Mod Studio. The game's import brings back objects and
+-- fighters but not the gamerule section, so the mod is first loaded with the
+-- game's own loader (which sets its rules exactly as a match would, defaults
+-- included). If that can't be done, Mod Studio reads the rules from the file.
 function MS.importMod(name)
 	MS.pushUndo("Import " .. name)
+	MS.endDragSilently()
+	MS.selClear()
+	MS.toast("Importing " .. name .. "...")
+	if (tostring(name):find("%s")) then
+		-- The lm command can't take a name with spaces: read the rules from the file instead.
+		MS.finishImport(name, false)
+		return true
+	end
+	MS.freshModMaker(function(fresh)
+		MS.finishImport(name, fresh)
+		if (MS.UI and MS.UI.requestRefresh) then MS.UI.requestRefresh() end
+	end, name)
+	return true
+end
+
+function MS.finishImport(name, rulesLoaded)
 	local ok, res = pcall(import_mod_into_maker, name)
 	if (ok and res) then
 		-- The imported mod's rules replace ours, so drop remembered rule values.
 		MS.ruleShadow = {}
 		MS.meta, MS.tris = {}, {}
 		MS.reloadAll()
-		if (MS.applyTbmRules) then pcall(MS.applyTbmRules, name) end
+		if (not rulesLoaded and MS.applyTbmRules) then pcall(MS.applyTbmRules, name) end
 
+		if (MS.readFlagLines) then pcall(MS.readFlagLines, name) end
 		local nm = MS.readModelLines and MS.readModelLines(name) or 0
 		if (nm > 0) then
 			MS.toast("Imported " .. name .. " - " .. nm .. " object" .. (nm == 1 and "" or "s") .. " use 3D models")
@@ -3014,14 +3035,17 @@ function MS.runFrameJobs()
 	end
 end
 
-function MS.freshModMaker(onDone)
+-- Leaves the mod maker, loads a mod with the game's own loader (lm), then goes
+-- back in. The game's loader sets every rule the way a real match would: it
+-- knows old short rule names and gives unlisted rules their defaults.
+function MS.freshModMaker(onDone, modName)
 	if (type(runCmd) ~= "function" or type(enter_mod_maker_mode) ~= "function") then
 		onDone(false)
 		return
 	end
 	MS.resetting = true
 	pcall(exit_mod_maker_mode)
-	pcall(runCmd, "lm " .. MS.DEFAULT_MOD, false)
+	pcall(runCmd, "lm " .. (modName or MS.DEFAULT_MOD), false)
 	MS.afterFrames(8, function()
 		pcall(enter_mod_maker_mode)
 		local ok, active = pcall(is_mod_maker_mode_active)
