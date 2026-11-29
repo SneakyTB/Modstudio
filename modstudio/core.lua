@@ -384,14 +384,8 @@ MS.BODY_NAMES = {
 }
 MS.NUM_BODIES = 21
 
--- How the game places a body part (measured in game with a probe, Nov 2026):
--- its stored pos is where it would sit unrotated, and its rotation then swings
--- it around one joint:  centre = pivot + R * (pos - pivot).  Pivot joint per
--- classic body (false = turns around its own centre). The lower legs turn
--- around the ankle, not the knee; feet and groin around their own centre.
 MS.BODY_PIVOT = { [0] = 0, 1, 2, 3, false, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 18, false, false }
 
--- The point body b turns around, in mod space, or nil for its own centre.
 function MS.bodyPivot(p, b)
 	local j = MS.BODY_PIVOT[b]
 	if (not j) then return nil end
@@ -822,8 +816,6 @@ function MS.ejSet(idx, f, v)
 	if (not o or MS.unsupported.ej[f]) then
 		return
 	end
-	-- Changing a link's engine joint type crashes the game, so it's never written:
-	-- links keep the type the game made them with (hinge).
 	if (f == "type") then return end
 	v = normalize(f, v)
 	o[f] = v
@@ -831,10 +823,6 @@ function MS.ejSet(idx, f, v)
 	MS.markDirty()
 end
 
--- Tori and Uke share one fighter in the mod maker (measured in game: moving a
--- body part or joint on one player moves it on the other too). After each
--- change, the other players' copies are read back from the game so Mod Studio
--- never works from a stale copy (that made parts jump back or not move).
 local function syncOthers(cache, getFn, p, i, f, conv)
 	for q, parts in pairs(cache) do
 		if (q ~= p and parts[i]) then
@@ -1240,7 +1228,6 @@ function MS.restore(s, forceRecreate)
 	local posBefore, rotBefore = MS.getRule("engageplayerpos"), MS.getRule("engageplayerrot")
 	MS.applyRules(s.rules)
 	for _, rn in ipairs({ "engageplayerpos", "engageplayerrot" }) do
-		-- Always go through setRule so Mod Studio keeps its own copy (see MS.STICKY_RULES).
 		local want = s.rules and s.rules[rn]
 		if (want ~= nil) then MS.setRule(rn, want) end
 	end
@@ -2475,9 +2462,6 @@ end
 
 MS.ruleShadow = MS.ruleShadow or {}
 
--- The game can stop reporting the custom start pos/rot (get_gamerule gives "")
--- after a match restart while still using it, so a project saved then lost it.
--- Mod Studio keeps its own copy of these two and trusts it when the game reads blank.
 MS.STICKY_RULES = { engageplayerpos = true, engageplayerrot = true }
 
 function MS.getRule(name)
@@ -2583,17 +2567,6 @@ function MS.startRules(n, c0, yaw0)
 	return pos, rot
 end
 
--- Placing whole players (measured in game with a probe, Nov 2026): with a
--- custom start position set, each player's head goes to one fixed base point
--- plus that player's engageplayerpos offset (plain world axes), and
--- engageplayerrot turns the player around his head (the head stays put; the
--- facing equals the rotation). So a move is exact in two steps, no restart:
--- 1) set every offset to zero, keeping each player's facing, and read where
---    the heads land (the base point); 2) offset = wanted head - base point.
--- (The old way worked from body centres and corrected itself over several
--- match restarts, which made players jump.)
--- p, d: player and world move; turn: extra degrees for p; keepCentre: after
--- turning, shift p back so he turns on the spot instead of around his head.
 function MS.placePlayers(p, d, turn, opts)
 	opts = opts or {}
 	local V = MS.V
@@ -2607,7 +2580,6 @@ function MS.placePlayers(p, d, turn, opts)
 			return false
 		end
 	end
-	-- A whole-player drag has already moved p's bodies on screen as a preview.
 	if (opts.previewed) then
 		heads[p] = V.sub(heads[p], d)
 		if (centres[p]) then centres[p] = V.sub(centres[p], d) end
@@ -2897,17 +2869,12 @@ function MS.exportMod(name)
 	return nil
 end
 
--- Imports a .tbm into Mod Studio. The game's import brings back objects and
--- fighters but not the gamerule section, so the mod is first loaded with the
--- game's own loader (which sets its rules exactly as a match would, defaults
--- included). If that can't be done, Mod Studio reads the rules from the file.
 function MS.importMod(name)
 	MS.pushUndo("Import " .. name)
 	MS.endDragSilently()
 	MS.selClear()
 	MS.toast("Importing " .. name .. "...")
 	if (tostring(name):find("%s")) then
-		-- The lm command can't take a name with spaces: read the rules from the file instead.
 		MS.finishImport(name, false)
 		return true
 	end
@@ -2921,7 +2888,6 @@ end
 function MS.finishImport(name, rulesLoaded)
 	local ok, res = pcall(import_mod_into_maker, name)
 	if (ok and res) then
-		-- The imported mod's rules replace ours, so drop remembered rule values.
 		MS.ruleShadow = {}
 		MS.meta, MS.tris = {}, {}
 		MS.reloadAll()
@@ -3097,9 +3063,6 @@ function MS.runFrameJobs()
 	end
 end
 
--- Leaves the mod maker, loads a mod with the game's own loader (lm), then goes
--- back in. The game's loader sets every rule the way a real match would: it
--- knows old short rule names and gives unlisted rules their defaults.
 function MS.freshModMaker(onDone, modName)
 	if (type(runCmd) ~= "function" or type(enter_mod_maker_mode) ~= "function") then
 		onDone(false)

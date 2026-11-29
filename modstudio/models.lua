@@ -863,14 +863,9 @@ function MS.readModelLines(name)
 	return found
 end
 
--- Lines that start a new section of a .tbm (and so end the gamerule section).
--- Rule lines can be indented or not: about a tenth of installed mods write
--- "engagedistance 180" flush left under "gamerule".
 local TBM_SECTIONS = { body = true, joint = true, env_obj = true, env_obj_joint = true, player = true,
 	gamerule = true, version = true, world_shader = true }
 
--- Short rule names some older mods use. Only ones whose meaning is certain;
--- anything else the game doesn't know is skipped.
 MS.RULE_ALIASES = { ed = "engagedistance", eh = "engageheight", mf = "matchframes", tf = "turnframes",
 	ds = "dojosize" }
 
@@ -880,7 +875,6 @@ function MS.readTbmRules(name)
 	local rules, order, inRules = {}, {}, false
 	for raw in text:gmatch("[^\n]+") do
 		local line = raw:gsub("\r$", "")
-		-- Some mods indent everything, section lines included.
 		local word = line:match("^%s*(%S+)")
 		if (word == "gamerule") then
 			inRules = true
@@ -899,8 +893,6 @@ function MS.readTbmRules(name)
 	return rules, order
 end
 
--- The rule name the game knows for a .tbm key, or nil if it knows neither the
--- key nor a certain alias of it (stray lines such as use_model, typos).
 local function gameRuleName(k)
 	local function known(n)
 		local ok, v = pcall(get_gamerule, n)
@@ -912,8 +904,6 @@ local function gameRuleName(k)
 	return nil
 end
 
--- Applies a .tbm's gamerule section. Returns how many rules changed and the
--- keys that were skipped because the game doesn't know them.
 function MS.applyTbmRules(name)
 	local rules, order = MS.readTbmRules(name)
 	if (not rules) then return 0, {} end
@@ -1064,14 +1054,6 @@ function MS.writeManifest(written)
 	return path
 end
 
--- ---------------------------------------------------------------------------
--- Object flags. The game's scripts can only set "static" (flag 8); every other
--- bit of an env_obj's "flag" line is invisible to scripts, so Mod Studio keeps
--- the extra bits itself (meta.flags, or tri.flags for a triangle) and writes
--- them into the exported .tbm. Names from the game's own World Builder script:
--- 6 = Instagib, 16 = No grab. Bits 1, 32 and 64 appear in some mods but their
--- meaning isn't known. These don't take effect in Test mode, only in exports.
--- ---------------------------------------------------------------------------
 MS.STATIC_FLAG = 8
 MS.OBJ_FLAGS = {
 	{ bits = 6, title = "Instagib", tip = "Touching it wrecks a fighter (the sword-tip flag). Exported mods only, not Test" },
@@ -1097,7 +1079,6 @@ local function withBits(n, bits, on)
 	return out
 end
 
--- The extra (non-static) flag bits Mod Studio holds for an object.
 function MS.objFlags(idx)
 	local m = MS.meta[idx]
 	if (not m) then return 0 end
@@ -1120,7 +1101,6 @@ function MS.setObjFlagBits(idx, bits, on)
 	MS.setObjFlags(idx, withBits(MS.objFlags(idx), bits, on))
 end
 
--- Rewrites each env_obj's "flag" line in an exported .tbm to add the extra bits.
 function MS.writeFlagLines(written)
 	local want, total = {}, 0
 	for idx in pairs(MS.objs) do
@@ -1168,8 +1148,6 @@ function MS.writeFlagLines(written)
 	return patched
 end
 
--- After importing a .tbm: keep each object's extra flag bits so they survive
--- the next export (the game's import drops them).
 function MS.readFlagLines(name)
 	local text = MS.readBytes(tbmPath(name))
 	if (not text) then return 0 end

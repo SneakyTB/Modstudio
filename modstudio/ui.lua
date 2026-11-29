@@ -117,7 +117,10 @@ local function inside(el, x, y)
 end
 
 function UI.roots()
-	local list = { UI.dialog, UI.help, UI.tour, UI.toolbar, UI.status, UI.testBar }
+	local list = {}
+	for _, k in ipairs({ "dialog", "help", "tour", "toolbar", "status", "testBar" }) do
+		if (UI[k]) then table.insert(list, UI[k]) end
+	end
 	for _, el in pairs(UI.dockEls or {}) do table.insert(list, el) end
 	return list
 end
@@ -536,8 +539,31 @@ local function clampEntry(e, v)
 	return v
 end
 
+UI.LABEL_FRAC = 0.36
+
+function UI.valueMenu(e)
+	local def = e.default
+	if (type(def) == "function") then def = def() end
+	if (type(def) ~= "number") then def = nil end
+	local function put(v)
+		if (type(v) == "number") then e.set(clampEntry(e, v)) end
+	end
+	UI.popupMenu(MS.G.mouseX or MOUSE_X or 0, MS.G.mouseY or MOUSE_Y or 0, {
+		{ header = e.label },
+		{ def and ("Reset to default (" .. MS.fmt(def) .. ")") or "No default for this value", function() put(def) end, icon = "undo", disabled = def == nil },
+		{ "Copy value", function()
+			UI.valueClip = e.get()
+			MS.toast("Copied " .. MS.fmt(UI.valueClip))
+		end, icon = "copy" },
+		{ UI.valueClip and ("Paste value (" .. MS.fmt(UI.valueClip) .. ")") or "Paste value", function() put(UI.valueClip) end, disabled = UI.valueClip == nil },
+		{ "Type exact value...", function()
+			UI.prompt(e.label, MS.fmt(e.get()), function(str) put(tonumber(str)) end, "Set")
+		end, icon = "pencil" }
+	})
+end
+
 local function numRow(holder, y, w, e)
-	local lw = floor(w * 0.44)
+	local lw = floor(w * UI.LABEL_FRAC)
 	local lab = holder:addChild({ pos = { 0, y }, size = { lw - 2, ROW }, interactive = true,
 		bgColor = C.clear, hoverColor = C.shade, pressedColor = C.shade, shapeType = ROUNDED, rounded = UI.r(3) })
 	UI.addText(lab, false, e.label, 4, nil, 4, LEFTMID, "body", e.labelFit)
@@ -548,15 +574,17 @@ local function numRow(holder, y, w, e)
 		e.set(v)
 	end
 	button(holder, lw, y, ROW, ROW, "", function() nudge(-1) end, { icon = "minus", tip = "Decrease (Shift: x10)" })
-	field(holder, lw + ROW + GAP, y, w - lw - ROW * 2 - GAP * 2, ROW, MS.fmt(e.get()), { numeric = true, live = e.get }, function(s)
+	local box = field(holder, lw + ROW + GAP, y, w - lw - ROW * 2 - GAP * 2, ROW, MS.fmt(e.get()), { numeric = true, live = e.get }, function(s)
 		local v = tonumber(s)
 		if (v) then e.set(clampEntry(e, v)) end
 	end)
+	lab:addMouseHandlers(nil, nil, nil, function() UI.valueMenu(e) end)
+	if (box and box.addMouseHandlers) then box:addMouseHandlers(nil, nil, nil, function() UI.valueMenu(e) end) end
 	button(holder, w - ROW, y, ROW, ROW, "", function() nudge(1) end, { icon = "plus", tip = "Increase (Shift: x10)" })
 end
 
 local function vec3Row(holder, y, w, e)
-	local lw = floor(w * 0.26)
+	local lw = floor(w * UI.LABEL_FRAC)
 	label(holder, 4, y, lw - 4, ROW, e.label, LEFTMID, "body", nil, e.labelFit)
 	local cw = (w - lw) / 3
 	local letters = e.letters or { "X", "Y", "Z" }
@@ -574,7 +602,7 @@ local function vec3Row(holder, y, w, e)
 end
 
 local function sliderRow(holder, y, w, e)
-	local lw = floor(w * 0.36)
+	local lw = floor(w * UI.LABEL_FRAC)
 	label(holder, 4, y, lw - 4, ROW, e.label, LEFTMID, "body", nil, e.labelFit)
 	local sh = holder:addChild({ pos = { lw, y }, size = { w - lw, ROW } })
 	local s = TBMenu:spawnSlider2(sh, nil, e.get() or 0, {
@@ -649,7 +677,6 @@ local function swatchesRow(holder, y, w, e)
 	end
 end
 
--- Sections that start folded until you open them (rarely used).
 UI.DEFAULT_FOLDED = { ["obj:model"] = true, ["obj:thrust"] = true, ["players:thrust"] = true,
 	["players:limbs"] = true, ["joints:limbs"] = true }
 
@@ -677,11 +704,6 @@ function UI.sections(list)
 	return out
 end
 
--- A row of sub-tabs above a panel: each group holds one or more sections and
--- only the open group is shown, so a panel never has everything on screen at
--- once.
--- groups = { { id, label, { {sectionId, title, fn}, ... } }, ... }
--- Returns the new y and the entries for the open group.
 function UI.subTabs(pane, y, w, key, groups)
 	MS.settings.subTabs = MS.settings.subTabs or {}
 	local cur = MS.settings.subTabs[key]
@@ -699,7 +721,6 @@ function UI.subTabs(pane, y, w, key, groups)
 	end
 	buttonRow(pane, PAD, y, w, ROW, items)
 	y = y + ROW + GAP * 2
-	-- The tab's main section is always open (no fold bar); extra sections fold.
 	local entries = open[3][1][3]() or {}
 	local rest = {}
 	for i = 2, #open[3] do rest[#rest + 1] = open[3][i] end
@@ -707,10 +728,6 @@ function UI.subTabs(pane, y, w, key, groups)
 	return y, entries
 end
 
--- Sub-tabs for a plain list split by headers: each group takes the header
--- blocks whose label starts with one of its prefixes. Anything before the
--- first header, or under a header no group claims, goes to the first group.
--- groups = { { id, label, { "Header prefix", ... } }, ... }
 function UI.headerTabs(pane, y, w, key, entries, groups)
 	local buckets = {}
 	for i = 1, #groups do buckets[i] = {} end
@@ -1041,8 +1058,6 @@ local function envToggle(lbl, f, tip)
 	end }
 end
 
--- Extra object flags (Instagib, No grab, raw bits): Mod Studio keeps these and
--- writes them into the exported .tbm, since scripts can't set them in game.
 local function flagToggle(def)
 	return { kind = "toggle", label = def.title, tip = def.tip,
 		get = function() return MS.primary and MS.hasFlagBits(MS.objFlags(MS.primary), def.bits) or false end,
@@ -1647,31 +1662,24 @@ end
 function UI.tabScene(pane)
 	local w = pane.size.w - PAD * 2
 	local y = PAD
-	buttonRow(pane, PAD, y, w, ROW, {
-		{ "Box", function() MS.addPrimitive("box") end, icon = "box", tip = "Add a box where the camera is looking" },
-		{ "Sphere", function() MS.addPrimitive("sphere") end, icon = "sphere" },
-		{ "Cylinder", function() MS.addPrimitive("cylinder") end, icon = "cylinder" }
-	})
-	y = y + ROW + GAP
-	buttonRow(pane, PAD, y, w, ROW, {
-		{ "Triangle", function() MS.addTriangle("fin") end, tip = "Add a triangle - drag its corner dots to reshape it" },
-		{ "Ramp", function() MS.addTriangle("ramp") end, tip = "Add a wedge-shaped ramp" },
-		{ "Duplicate", MS.duplicateSelected, tip = "Ctrl+D", disabled = MS.selCount() == 0 },
-		{ "Delete", MS.deleteSelected, tip = "Delete key", disabled = MS.selCount() == 0 }
-	})
-	y = y + ROW + GAP
 	local none = MS.selCount() == 0
+	UI.sceneRows = {}
 	buttonRow(pane, PAD, y, w, ROW, {
-		{ "Parent", function() MS.parentSelection() end, tip = "P: select the children, Shift+click the parent last, then press this", disabled = none },
-		{ UI.parentPick and "Click parent" or "Pick parent", function()
+		{ "Add", function() UI.popupMenu(MS.G.mouseX or MOUSE_X or 0, MS.G.mouseY or MOUSE_Y or 0, UI.menuItems("Add")) end, icon = "plus",
+			tip = "Add a shape where the camera is looking (Shift+A in the 3D view adds under the mouse)" },
+		{ UI.parentPick and "Click parent" or "Parent", function()
 			if (UI.parentPick) then
 				UI.parentPick = nil
 				UI.requestRefresh()
-			else
-				UI.startParentPick()
+				return
 			end
-		end, tip = "Click this, then click the object the selection should hang from", disabled = none and not UI.parentPick, active = UI.parentPick },
-		{ "Unparent", MS.unparentSelection, tip = "Shift+P: detach the selection from its parent. Nothing moves", disabled = none },
+			UI.popupMenu(MS.G.mouseX or MOUSE_X or 0, MS.G.mouseY or MOUSE_Y or 0, {
+				{ "Parent to last clicked", function() MS.parentSelection() end, key = "P", icon = "parent" },
+				{ "Pick parent...", UI.startParentPick },
+				{ "Unparent", MS.unparentSelection, key = "Shift+P", icon = "unparent" }
+			})
+		end, icon = "parent", disabled = none and not UI.parentPick, active = UI.parentPick,
+			tip = "Make the selection hang from another object - or drag a row in the list onto its new parent" },
 		{ "Fold all", UI.toggleAllBranches, tip = "Collapse / expand every branch in the list below" }
 	})
 	y = y + ROW + GAP * 3
@@ -1713,7 +1721,7 @@ function UI.tabScene(pane)
 				button(holder, rw - 56 - 44 - GAP, ry, 44, ROW, "", function()
 					MS.setNodesHidden({ it.key }, not hidden, true)
 				end, { icon = hidden and "eyeoff" or "eye", active = hidden, tip = "Hide in the editor only (Ctrl+H). Hidden objects still export and play normally", scale = "body" })
-				button(holder, x, ry, rw - 56 - 44 - GAP * 2 - x, ROW, nameText, function()
+				local rowEl = button(holder, x, ry, rw - 56 - 44 - GAP * 2 - x, ROW, nameText, function()
 					local now = MS.clock()
 					local last = UI.lastRowClick
 					UI.lastRowClick = { key = it.key, t = now }
@@ -1731,7 +1739,33 @@ function UI.tabScene(pane)
 					end
 				end, { active = selected, align = LEFTMID, scale = "body",
 					tip = UI.parentPick and "Click to make this the parent of the selection" or
-						"Click to select, Shift+click to add, double-click (or Ctrl+R) to rename. Indented rows are children of the row above" })
+						"Click to select, Shift+click to add, double-click (or Ctrl+R) to rename, drag onto another row to parent it. Indented rows are children of the row above" })
+				table.insert(UI.sceneRows, { el = rowEl, key = it.key })
+				local row = UI.sceneRows[#UI.sceneRows]
+				if (row and row.key == it.key) then
+					row.el:addMouseHandlers(function() UI.rowDrag = { key = it.key } end, nil, nil, nil, function(_, mx, my)
+						local d = UI.rowDrag
+						UI.rowDrag = nil
+						if (not d or not mx) then return end
+						local target
+						for _, r in ipairs(UI.sceneRows or {}) do
+							local e = r.el
+							if (e and not e.destroyed and mx >= e.pos.x and mx <= e.pos.x + e.size.w and my >= e.pos.y and my <= e.pos.y + e.size.h) then
+								target = r.key
+							end
+						end
+						if (not target or target == d.key) then return end
+						MS.pushUndo("Parent")
+						local n, refused = MS.setParent({ d.key }, target)
+						if (n > 0) then
+							MS.toast(MS.nodeName(d.key) .. " now hangs from " .. MS.nodeName(target))
+						else
+							table.remove(MS.undoStack)
+							if (refused > 0) then MS.toast("Can't put an object inside one of its own children") end
+						end
+						UI.requestRefresh()
+					end)
+				end
 				button(holder, rw - 56, ry, 56, ROW, "", function()
 					local targets = it.tri and MS.tris[it.tri].objs or { it.idx }
 					for _, i in ipairs(targets) do
@@ -1744,6 +1778,105 @@ function UI.tabScene(pane)
 		end
 		UI.paged(pane, y, listH, entries, "outliner")
 	end
+end
+
+local THRUST_FIELDS = { "thrust_frames", "thrust_x", "thrust_y", "thrust_z" }
+
+local COMPONENTS = {
+	{ id = "model", title = "3D model", icon = "box",
+		has = function(idx)
+			local use, name = MS.objModel(idx)
+			return use or name ~= ""
+		end,
+		entries = function() return objModelEntries() end,
+		remove = function(list) MS.setObjModels(list, false, "") end },
+	{ id = "thrust", title = "Thrust",
+		has = function(idx)
+			local o = MS.objs[idx]
+			for _, f in ipairs(THRUST_FIELDS) do
+				if ((o[f] or 0) ~= 0) then return true end
+			end
+			return false
+		end,
+		entries = function() return objThrustEntries() end,
+		remove = function(list)
+			for _, idx in ipairs(list) do
+				for _, f in ipairs(THRUST_FIELDS) do MS.objSet(idx, f, 0) end
+				MS.objSet(idx, "thrust_relative", false)
+			end
+		end },
+	{ id = "trigger", title = "Trigger",
+		has = function(idx)
+			local o = MS.objs[idx]
+			for _, f in ipairs(MS.TRIG_FIELDS) do
+				local v = o[f]
+				if (v ~= nil and v ~= 0 and v ~= false) then return true end
+			end
+			return false
+		end,
+		entries = function() return objTriggerEntries() end,
+		remove = function(list)
+			for _, idx in ipairs(list) do
+				for _, f in ipairs(MS.TRIG_FIELDS) do MS.objSet(idx, f, f == "trig_scoreonce" and false or 0) end
+			end
+		end }
+}
+
+local function componentOn(c, idx)
+	if (not idx or not MS.objs[idx]) then return false end
+	local m = MS.meta[idx]
+	return c.has(idx) or (m and m.comps and m.comps[c.id]) or false
+end
+
+local function setComponentFlag(c, on)
+	for _, idx in ipairs(MS.selList()) do
+		MS.meta[idx] = MS.meta[idx] or {}
+		local m = MS.meta[idx]
+		m.comps = m.comps or {}
+		m.comps[c.id] = on or nil
+		if (next(m.comps) == nil) then m.comps = nil end
+	end
+	MS.changed = true
+	MS.changedSinceAutosave = true
+end
+
+local function objComponentEntries()
+	local entries = {}
+	local missing, present = {}, {}
+	for _, c in ipairs(COMPONENTS) do
+		if (componentOn(c, MS.primary)) then table.insert(present, c) else table.insert(missing, c) end
+	end
+	if (#present == 0) then
+		table.insert(entries, { kind = "hint", rows = 2, label = "No components yet. Add a 3D model, thrust (keeps pushing the object) or a trigger (does something when touched)." })
+	end
+	if (#missing > 0) then
+		local items = {}
+		for _, c in ipairs(missing) do
+			table.insert(items, { "+ " .. c.title, function()
+				MS.pushUndo("Add " .. c.title)
+				setComponentFlag(c, true)
+				UI.requestRefresh()
+			end, tip = "Add " .. c.title .. " to everything selected" })
+		end
+		table.insert(entries, { kind = "header", label = "Add component" })
+		table.insert(entries, { kind = "buttons", items = items })
+	end
+	local sections = {}
+	for _, c in ipairs(present) do
+		table.insert(sections, { "obj:comp:" .. c.id, c.title, function()
+			local list = c.entries() or {}
+			table.insert(list, { kind = "buttons", items = { { "Remove " .. c.title, function()
+				MS.pushUndo("Remove " .. c.title)
+				c.remove(MS.selList())
+				setComponentFlag(c, false)
+				MS.markDirty()
+				UI.requestRefresh()
+			end, icon = "trash", tip = "Clears its settings on everything selected (Ctrl+Z undoes it)" } } })
+			return list
+		end })
+	end
+	for _, e in ipairs(UI.sections(sections)) do table.insert(entries, e) end
+	return entries
 end
 
 function UI.tabProperties(pane)
@@ -1780,13 +1913,9 @@ function UI.tabProperties(pane)
 	local entries
 	y, entries = UI.subTabs(pane, y, w, "objects", {
 		{ "shape", "Shape", { { "obj:transform", triId and "Triangle" or "Transform", function() return triId and triEntries(triId) or objTransformEntries() end } } },
-		{ "look", "Look", {
-			{ "obj:look", "Look", function() return withProps("look", objLookEntries()) end },
-			{ "obj:model", "3D model", objModelEntries } } },
-		{ "physics", "Physics", {
-			{ "obj:physics", "Physics", function() return withProps("physics", objPhysicsEntries()) end },
-			{ "obj:thrust", "Thrust", function() return withProps("thrust", objThrustEntries()) end } } },
-		{ "trigger", "Trigger", { { "obj:trigger", "Trigger", function() return withProps("trigger", objTriggerEntries()) end } } },
+		{ "look", "Look", { { "obj:look", "Look", function() return withProps("look", objLookEntries()) end } } },
+		{ "physics", "Physics", { { "obj:physics", "Physics", function() return withProps("physics", objPhysicsEntries()) end } } },
+		{ "components", "Components", { { "obj:components", "Components", objComponentEntries } } },
 		{ "info", "Info", { { "obj:info", "Info & parent", function() return withProps("all", objInfoEntries()) end } } }
 	})
 	if (n > 1 and not triId) then
@@ -2151,7 +2280,13 @@ function UI.tabPlayers(pane)
 	end
 	local function num(lbl, f, step, o)
 		o = o or {}
-		return { kind = "num", label = lbl, get = g(f), set = s(f, lbl), step = step, min = o.min, int = o.int, tip = o.tip }
+		return { kind = "num", label = lbl, get = g(f), set = s(f, lbl), step = step, min = o.min, int = o.int, tip = o.tip,
+			default = function()
+				local t = MS.classicFighter()
+				local d = t and (t[p] or t[0])
+				local v = d and d.bodies and d.bodies[b] and d.bodies[b][f]
+				return type(v) == "number" and MS.fromEngine(f, v) or nil
+			end }
 	end
 	local function vec(lbl, prefix, step, tip)
 		local fields = { prefix .. "_x", prefix .. "_y", prefix .. "_z" }
@@ -2353,7 +2488,13 @@ function UI.tabJoints(pane)
 	end
 	local function num(lbl, f, step, o)
 		o = o or {}
-		return { kind = "num", label = lbl, get = g(f), set = s(f, lbl), step = step, min = o.min, int = o.int, tip = o.tip }
+		return { kind = "num", label = lbl, get = g(f), set = s(f, lbl), step = step, min = o.min, int = o.int, tip = o.tip,
+			default = function()
+				local t = MS.classicFighter()
+				local d = t and (t[p] or t[0])
+				local v = d and d.joints and d.joints[j] and d.joints[j][f]
+				return type(v) == "number" and v or nil
+			end }
 	end
 	local function vec(lbl, prefix, step, tip)
 		local fields = { prefix .. "_x", prefix .. "_y", prefix .. "_z" }
@@ -3385,6 +3526,7 @@ function UI.toggleAutosave()
 	MS.settings.autosave = not MS.settings.autosave
 	MS.saveSettings()
 	UI.buildToolbar()
+	UI.buildStatus()
 	MS.toast(MS.settings.autosave and ("Autosave on - every " .. (MS.settings.autosaveMinutes or 5) .. " min") or "Autosave off - remember to Save project / Export")
 end
 
@@ -3407,41 +3549,225 @@ end
 function UI.topBarH() return ROW + 10 end
 function UI.statusH() return ROW + 4 end
 
+function UI.copySelection()
+	local clip = MS.copySelection()
+	if (clip) then
+		MS.clipboard = clip
+		MS.toast("Copied " .. (#clip.objs + #clip.tris) .. " item(s) - Ctrl+V to paste")
+	end
+end
+
+function UI.pasteSelection()
+	if (not MS.clipboard) then
+		MS.toast("Clipboard is empty - copy something with Ctrl+C first")
+		return
+	end
+	MS.pushUndo("Paste")
+	local step = MS.settings.gridStep > 0 and MS.settings.gridStep or 0.25
+	MS.pasteClip(MS.clipboard, { step * 2, step * 2, 0 })
+	MS.toast("Pasted")
+end
+
+local function openFileList(mode)
+	UI.fileMode = mode
+	UI.selectTab("file")
+	UI.requestRefresh()
+end
+
+function UI.menuItems(name)
+	local st = MS.settings
+	local none = MS.selCount() == 0
+	if (name == "File") then
+		return {
+			{ "Save project", function() MS.saveProject(MS.saveName or "Untitled") end, key = "Ctrl+S", icon = "save" },
+			{ "Export .tbm", function() MS.exportChecked(MS.saveName or "Untitled") end, key = "Ctrl+E", icon = "export" },
+			false,
+			{ "Open project...", function() openFileList("projects") end, icon = "folder" },
+			{ "Import a mod...", function() openFileList("import") end, icon = "import" },
+			{ "Recover autosave...", function()
+				UI.confirm("Recover autosave?", "Loads the last automatic backup. Your current work can be brought back with Ctrl+Z.", {
+					{ "Recover", function() MS.loadProject("_autosave"); UI.requestRefresh() end }, { "Cancel" }
+				})
+			end },
+			false,
+			{ "Reset everything...", function()
+				UI.confirm("Reset everything?", "Clears all objects, rules and fighter changes back to classic. Ctrl+Z undoes it.", {
+					{ "Reset everything", function() MS.resetTo("all"); UI.requestRefresh() end }, { "Cancel" }
+				})
+			end },
+			false,
+			{ "Close Mod Studio", function() MS.close() end, icon = "close" }
+		}
+	elseif (name == "Edit") then
+		return {
+			{ "Undo", MS.undo, key = "Ctrl+Z", icon = "undo" },
+			{ "Redo", MS.redo, key = "Ctrl+Y", icon = "redo" },
+			false,
+			{ "Copy", UI.copySelection, key = "Ctrl+C", disabled = none },
+			{ "Paste", UI.pasteSelection, key = "Ctrl+V", disabled = not MS.clipboard },
+			{ "Duplicate", MS.duplicateSelected, key = "Ctrl+D", icon = "copy", disabled = none },
+			{ "Delete", MS.deleteSelected, key = "Del", icon = "trash", disabled = none },
+			false,
+			{ "Select all", MS.selAll, key = "Ctrl+A" },
+			{ "Deselect", MS.selClear, key = "Esc", disabled = none },
+			{ "Rename...", function() UI.renameNodes() end, key = "Ctrl+R", icon = "pencil", disabled = none },
+			false,
+			{ "Hide selection", MS.hideSelected, key = "Ctrl+H", disabled = none },
+			{ "Show everything", MS.showAll, key = "Ctrl+Shift+H" },
+			false,
+			{ "Settings...", function() UI.selectTab("settings") end, icon = "gear" }
+		}
+	elseif (name == "View") then
+		return {
+			{ "Focus on selection", MS.focusSelection, key = ".", icon = "focus" },
+			{ "Front view", function() MS.viewFrom("front") end },
+			{ "Side view", function() MS.viewFrom("side") end },
+			{ "Top view", function() MS.viewFrom("top") end },
+			false,
+			{ st.space == "world" and "Gizmo: world axes" or "Gizmo: object axes", UI.toggleSpace, key = "L", icon = st.space == "world" and "world" or "local" },
+			{ "Snap to grid", UI.toggleSnap, key = "G", icon = "snap", checked = st.snap },
+			{ "Floor grid", UI.toggleGrid, icon = "grid", checked = st.showGrid },
+			false,
+			{ header = "Panels" },
+			{ "Scene", function() UI.selectTab("scene") end },
+			{ "Properties", function() UI.selectTab("properties") end },
+			{ "Bodies", function() UI.selectTab("players") end, icon = "body" },
+			{ "Joints", function() UI.selectTab("joints") end, icon = "joint" },
+			{ "Rules", function() UI.selectTab("rules") end },
+			{ "Console", function() UI.selectTab("console") end, icon = "terminal" },
+			{ "Look and colours...", function() UI.selectTab("settings") end, icon = "gear" }
+		}
+	elseif (name == "Add") then
+		return {
+			{ "Box", function() MS.addPrimitive("box") end, icon = "box" },
+			{ "Sphere", function() MS.addPrimitive("sphere") end, icon = "sphere" },
+			{ "Cylinder", function() MS.addPrimitive("cylinder") end, icon = "cylinder" },
+			{ "Ball", function() MS.addPrimitive("ball") end },
+			false,
+			{ "Floor", function() MS.addPrimitive("floor") end, icon = "floor" },
+			{ "Wall", function() MS.addPrimitive("wall") end, icon = "wall" },
+			{ "Pillar", function() MS.addPrimitive("pillar") end, icon = "pillar" },
+			{ "Platform", function() MS.addPrimitive("platform") end, icon = "platform" },
+			false,
+			{ "Triangle", function() MS.addTriangle("fin") end, icon = "tri" },
+			{ "Ramp", function() MS.addTriangle("ramp") end, icon = "ramp" },
+			{ "Flat triangle", function() MS.addTriangle("flat") end },
+			false,
+			{ "More in the Create tab...", function() UI.selectTab("create") end, noMove = true }
+		}
+	elseif (name == "Help") then
+		return {
+			{ "Shortcuts and tips", function() UI.toggleHelp() end, key = "H", icon = "help" },
+			{ "Take the tour", function() if (UI.tourStart) then UI.tourStart() end end },
+			false,
+			{ header = "Mod Studio " .. tostring(MS.VERSION) }
+		}
+	end
+	return {}
+end
+
+function UI.openAddMenu(x, y)
+	local ro, rd = MS.mouseRay(x, y)
+	local target
+	if (ro and rd and math.abs(rd[3]) > 1e-4) then
+		local t = -ro[3] / rd[3]
+		if (t > 0 and t < 200) then target = { ro[1] + rd[1] * t, ro[2] + rd[2] * t, 0 } end
+	end
+	local items = UI.menuItems("Add")
+	for _, it in ipairs(items) do
+		if (it and it[2] and target and not it.noMove) then
+			local add = it[2]
+			it[2] = function()
+				add()
+				local c = MS.selCenter()
+				if (c) then
+					MS.translateSelection({ target[1] - c[1], target[2] - c[2], 0 })
+					MS.markDirty()
+				end
+			end
+		end
+	end
+	table.insert(items, 1, { header = target and "Add here" or "Add" })
+	UI.popupMenu(x, y, items)
+end
+
+function UI.openContextMenu(x, y)
+	local hit = MS.pickAt(x, y)
+	if (not hit) then
+		UI.openAddMenu(x, y)
+		return
+	end
+	local items
+	if (hit.kind == "obj") then
+		if (not MS.sel[hit.idx]) then MS.selSet(hit.idx) else MS.primary = hit.idx end
+		local many = MS.selCount() > 1
+		items = {
+			{ header = many and (MS.selCount() .. " objects") or MS.objName(hit.idx) },
+			{ "Duplicate", MS.duplicateSelected, key = "Ctrl+D", icon = "copy" },
+			{ "Copy", UI.copySelection, key = "Ctrl+C" },
+			{ "Delete", MS.deleteSelected, key = "Del", icon = "trash" },
+			false,
+			{ "Weld selection", MS.weldSelection, disabled = not many },
+			{ "Weld to children", MS.weldToChildren },
+			{ "Parent to...", UI.startParentPick, icon = "parent" },
+			{ "Unparent", MS.unparentSelection, icon = "unparent" },
+			false,
+			{ "Focus", MS.focusSelection, key = ".", icon = "focus" },
+			{ "Hide", MS.hideSelected, key = "Ctrl+H" },
+			{ "Rename...", function() UI.renameNodes() end, key = "Ctrl+R", icon = "pencil" },
+			{ "Properties", function() UI.selectTab("properties") end, icon = "gear" }
+		}
+	elseif (hit.kind == "body") then
+		local p, b = hit.p, hit.b
+		UI.selectTab("players")
+		UI.selectBody(p, b)
+		local j = MS.BODY_PIVOT and MS.BODY_PIVOT[b]
+		items = {
+			{ header = (p == 0 and "Tori " or "Uke ") .. MS.bodyName(p, b) },
+			{ "Mirror to other side", function() MS.pushUndo("Mirror part"); MS.mirrorBody(p, b) end, icon = "mirror", disabled = not MS.BODY_MIRROR[b] },
+			{ "Select its joint", function() UI.selectTab("joints"); UI.selectJoint(p, j) end, icon = "joint", disabled = not j },
+			false,
+			{ "Face the other way", function() MS.faceToggle(p) end, icon = "rotate" },
+			{ "Reset this player...", function()
+				UI.confirm("Reset " .. (p == 0 and "Tori" or "Uke") .. "?", "Puts this fighter back to the classic body and start position. Ctrl+Z undoes it.", {
+					{ "Reset", function() MS.resetTo(p); UI.requestRefresh() end }, { "Cancel" }
+				})
+			end }
+		}
+	else
+		local p, jj = hit.p, hit.j
+		UI.selectTab("joints")
+		UI.selectJoint(p, jj)
+		items = {
+			{ header = (p == 0 and "Tori " or "Uke ") .. MS.jointName(p, jj) },
+			{ "Mirror to other side", function() MS.pushUndo("Mirror joint"); MS.mirrorJoint(p, jj) end, icon = "mirror", disabled = not MS.JOINT_MIRROR[jj] }
+		}
+	end
+	UI.popupMenu(x, y, items)
+end
+
 function UI.buildToolbar()
 	if (UI.toolbar) then UI.toolbar:kill() end
 	UI.toolbarBtns = {}
 	if (not MS.active) then return end
 	local st = MS.settings
-	local items = {
-		{ "Select", function() UI.setTool("select") end, st.tool == "select", "F1 - Click objects. Shift+click adds, Shift+drag box-selects" },
-		{ "Move", function() UI.setTool("move") end, st.tool == "move", "F2 - Drag an arrow to slide along that axis (Settings > Gizmo adds plane squares / a centre dot)" },
-		{ "Rotate", function() UI.setTool("rotate") end, st.tool == "rotate", "F3 - Drag a colored ring" },
-		{ "Scale", function() UI.setTool("scale") end, st.tool == "scale", "F4 - Drag a handle to stretch along that axis (Settings > Gizmo adds a centre dot to resize evenly)" },
-		{ "Measure", function() UI.setTool("measure") end, st.tool == "measure", "F9 - Click two points to see the distance between them" },
-		false,
-		{ st.space == "world" and "World" or "Local", UI.toggleSpace, false, "L - Gizmo aligned to the world or to the object" },
-		{ st.snap and "Snap on" or "Snap off", UI.toggleSnap, st.snap, "G - Snap to the grid (Ctrl flips it while dragging)" },
-		{ st.showGrid and "Grid on" or "Grid off", UI.toggleGrid, st.showGrid, "Show or hide the floor grid" },
-		false,
-		{ "Undo", MS.undo, false, "Ctrl+Z" },
-		{ "Redo", MS.redo, false, "Ctrl+Y" },
-		{ "Focus", MS.focusSelection, false, ". (full stop) - Point the camera at the selection" },
-		{ "Test", function() UI.enterTest() end, false, "Play the mod, then come back to editing" },
-		{ "Look", function() UI.selectTab("settings") end, false, "Colours, panel colour and interface size (Settings tab)" },
-		{ "Help", function() UI.toggleHelp() end, false, "H - Shortcuts and tips" },
-		false,
-		{ st.autosave and ("Auto " .. (st.autosaveMinutes or 5) .. "m") or "Auto off", UI.toggleAutosave, st.autosave, UI.autosaveTip, key = "Auto" },
-		false,
-		{ "Close", function() MS.close() end, false, "Close Mod Studio" }
-	}
-	local n, seps = 0, 0
-	for _, it in ipairs(items) do if (it) then n = n + 1 else seps = seps + 1 end end
 	local h = ROW + 4
+	local menus = { "File", "Edit", "View", "Add", "Help" }
+	local tools = {
+		{ "select", "Select", "F1 - Click objects. Shift+click adds, Shift+drag box-selects" },
+		{ "move", "Move", "F2 - Drag an arrow to slide along that axis" },
+		{ "rotate", "Rotate", "F3 - Drag a colored ring" },
+		{ "scale", "Scale", "F4 - Drag a handle to stretch along that axis" },
+		{ "measure", "Measure", "F9 - Click two points to see the distance between them" }
+	}
+	local menuW = floor(46 * UI.k)
+	local iconW = h + 4
+	local testW = floor(76 * UI.k)
 	local L = MS.settings.layout and MS.settings.layout.toolbar
-	local titleW = L and 0 or floor(120 * UI.k)
-	local bw = math.min(floor(62 * UI.k), floor((WIN_W - 60 - titleW - seps * 10) / n))
-	local contentW = n * (bw + GAP) + seps * 10 + 6 + 16 + GAP
-
+	local titleW = L and 0 or floor(132 * UI.k)
+	local leftW = 3 + 16 + GAP + titleW + #menus * (menuW + GAP) + 10 + #tools * (iconW + GAP)
+	local centreW = (iconW + GAP) * 2 + testW
+	local contentW = leftW + 14 + centreW + 14 + iconW + 6
 	local W = L and contentW or WIN_W
 	local tx = L and MS.clamp(L.x, 0, WIN_W - W) or 0
 	local ty = L and MS.clamp(L.y, 0, WIN_H - h - 6) or 0
@@ -3454,36 +3780,28 @@ function UI.buildToolbar()
 	layoutGrip(bar, 3, 3, 16, h, "::", "toolbar", "move", function() return { bar.pos.x, bar.pos.y, contentW, bar.size.h } end,
 		"Drag to move the toolbar (Settings > Reset panel layout docks it again)")
 	if (not L) then label(bar, 3 + 16 + GAP * 2, 3, titleW, h, "Mod Studio", LEFTMID, "brand", UI.TITLE_FONT, 1) end
-	local barFracs = {}
-	for _, it in ipairs(items) do
-		if (it) then
-			local _, tf = UI.buttonFit(bw, h, it[1], { scale = "body", noAutoIcon = true })
-			table.insert(barFracs, tf)
-		end
-	end
-	local barFit = UI.groupFrac(barFracs)
 	local x = 3 + 16 + GAP + titleW
-	for _, it in ipairs(items) do
-		if (it) then
-
-			UI.toolbarBtns[it.key or it[1]] = button(bar, x, 3, bw, h, it[1], it[2], { active = it[3], tip = it[4], scale = "body", noAutoIcon = true, fit = barFit })
-			x = x + bw + GAP
-		else
-			x = x + 10
-		end
+	for _, m in ipairs(menus) do
+		local bx = x
+		UI.toolbarBtns[m] = button(bar, bx, 3, menuW, h, m, function()
+			UI.popupMenu(bar.pos.x + bx, bar.pos.y + h + 8, UI.menuItems(m))
+		end, { scale = "body", noAutoIcon = true, color = C.darkest })
+		x = x + menuW + GAP
 	end
-
+	x = x + 10
+	for _, t in ipairs(tools) do
+		UI.toolbarBtns[t[2]] = button(bar, x, 3, iconW, h, t[2], function() UI.setTool(t[1]) end,
+			{ active = st.tool == t[1], tip = t[2] .. " (" .. t[3] .. ")", icon = t[1], mode = "icon" })
+		x = x + iconW + GAP
+	end
+	local cx = L and (x + 14) or MS.clamp(floor((W - centreW) / 2), x + 14, W - centreW - iconW - 20)
+	UI.toolbarBtns.Undo = button(bar, cx, 3, iconW, h, "Undo", MS.undo, { tip = "Undo (Ctrl+Z)", icon = "undo", mode = "icon" })
+	button(bar, cx + iconW + GAP, 3, iconW, h, "Redo", MS.redo, { tip = "Redo (Ctrl+Y)", icon = "redo", mode = "icon" })
+	UI.toolbarBtns.Test = button(bar, cx + (iconW + GAP) * 2, 3, testW, h, "Test", function() UI.enterTest() end,
+		{ tip = "Play the mod, then come back to editing", icon = "play", active = true })
+	button(bar, W - iconW - 6, 3, iconW, h, "Close", function() MS.close() end, { tip = "Close Mod Studio", icon = "close", mode = "icon" })
 	UI.tipsInToolbar = false
-	local tipW = W - x - 16
-	if (not L and tipW > 160) then
-		UI.tipsInToolbar = true
-		local tipEl = bar:addChild({ pos = { x + 12, 3 }, size = { tipW, h } })
-		tipEl:addCustomDisplay(true, function(init)
-			if (init) then return end
-			local s, isToast = UI.statusText()
-			tipEl:uiText(s or "", nil, nil, 4, LEFTMID, UI.textSize("body") * UI.textK, nil, nil, isToast and { 1, 0.9, 0.45, 1 } or nil)
-		end)
-	end
+	if (UI.status and not UI.status.destroyed) then UI.buildStatus() end
 end
 
 local function contextHint()
@@ -3530,35 +3848,83 @@ function UI.statusText()
 	return contextHint()
 end
 
+function UI.limitColor(f, left)
+	if (f >= 0.9 or left <= 3) then return 0.9, 0.22, 0.2 end
+	if (f >= 0.7) then return 0.95, 0.6, 0.15 end
+	return 0.3, 0.75, 0.35
+end
+
 function UI.buildStatus()
 	if (UI.status) then UI.status:kill() end
-	local L = MS.settings.layout and MS.settings.layout.status
 	local SH = UI.statusH()
-	local W = L and math.min(WIN_W - 40, floor(820 * UI.k)) or WIN_W
+	local W = WIN_W
 	local bar = UIElement:new({
 		globalid = TB_MENU_HUB_GLOBALID,
-		pos = { L and MS.clamp(L.x, 0, WIN_W - W) or 0, L and MS.clamp(L.y, 0, WIN_H - SH) or WIN_H - SH }, size = { W, SH },
-		bgColor = L and { 0, 0, 0, 0.6 } or C.darkest, shapeType = ROUNDED, rounded = UI.r(5), interactive = true
+		pos = { 0, WIN_H - SH }, size = { W, SH },
+		bgColor = C.darkest, interactive = true
 	})
 	UI.status = bar
-	bar:addMouseHandlers(function()
-		UI.startPointerDrag({ kind = "layout", target = "status", mode = "move", rect0 = { bar.pos.x, bar.pos.y, bar.size.w, bar.size.h } })
-	end)
-	local textEl = bar:addChild({ pos = { 10, 0 }, size = { W - 190, SH } })
+	if ((MS.settings.objLimit or 0) <= 0 and not UI.limitMeasured) then
+		UI.limitMeasured = true
+		pcall(MS.measureObjectLimit)
+	end
+	local k = UI.k
+	local autoW = floor(92 * k)
+	local meterW = floor(240 * k)
+	local selW = floor(96 * k)
+	local right = W - autoW - 8
+	local meterX = right - meterW - 8
+	local selX = meterX - selW - 8
+	local textEl = bar:addChild({ pos = { 10, 0 }, size = { selX - 18, SH } })
 	textEl:addCustomDisplay(true, function(init)
-
-		if (init or UI.tipsInToolbar) then return end
+		if (init) then return end
 		local s, isToast = UI.statusText()
 		textEl:uiText(s or "", nil, nil, 4, LEFTMID, UI.textSize("body") * UI.textK, nil, nil, isToast and { 1, 0.9, 0.45, 1 } or nil)
 	end)
-	local countEl = bar:addChild({ pos = { W - 180, 0 }, size = { 170, SH } })
-	countEl:addCustomDisplay(true, function(init)
+	local selEl = bar:addChild({ pos = { selX, 0 }, size = { selW, SH } })
+	selEl:addCustomDisplay(true, function(init)
 		if (init) then return end
 		local n = MS.selCount()
-		local limit = MS.settings.objLimit or 0
-		local s = (n > 0 and (n .. " selected | ") or "") .. MS.count(MS.objs) .. (limit > 0 and (" / " .. limit) or "") .. " objects"
-		countEl:uiText(s, nil, nil, 4, RIGHTMID, UI.textSize("small") * UI.textK)
+		selEl:uiText(n > 0 and (n .. " selected") or "", nil, nil, 4, RIGHTMID, UI.textSize("small") * UI.textK)
 	end)
+	local mh = SH - 8
+	local meter = bar:addChild({ pos = { meterX, 4 }, size = { meterW, mh }, interactive = true })
+	UI.statusMeter = meter
+	meter:addCustomDisplay(true, function(init)
+		if (init) then return end
+		local x, y = meter.pos.x, meter.pos.y
+		local n = MS.count(MS.objs)
+		local limit = MS.settings.objLimit or 0
+		set_color(0.16, 0.16, 0.16, 1)
+		pcall(draw_quad, x, y, meterW, mh)
+		local s
+		if (limit > 0) then
+			local f = MS.clamp(n / limit, 0, 1)
+			local r, g, bl = UI.limitColor(f, limit - n)
+			if (f > 0) then
+				set_color(r, g, bl, 1)
+				pcall(draw_quad, x, y, math.max(3, floor(meterW * f)), mh)
+			end
+			s = n .. " / " .. limit .. " objects"
+		else
+			s = n .. " objects (limit unknown)"
+		end
+		meter:uiText(s, nil, nil, 4, CENTERMID, UI.textSize("small") * UI.textK)
+	end)
+	local function meterTip()
+		local limit = MS.settings.objLimit or 0
+		if (limit <= 0) then return "Click to measure how many objects the game allows" end
+		return "Room for " .. math.max(0, limit - MS.count(MS.objs)) .. " more objects. Click to measure the limit again"
+	end
+	meter:addMouseHandlers(nil, function()
+		local n = MS.measureObjectLimit()
+		MS.toast(n and ("The game allows " .. n .. " objects") or "Couldn't measure the limit")
+	end, function() UI.setTip(meterTip(), meter) end)
+	local st = MS.settings
+	UI.toolbarBtns = UI.toolbarBtns or {}
+	UI.toolbarBtns.Auto = button(bar, W - autoW - 4, 2, autoW, SH - 4,
+		st.autosave and ("Autosave " .. (st.autosaveMinutes or 5) .. "m") or "Autosave off", UI.toggleAutosave,
+		{ active = st.autosave, tip = UI.autosaveTip, scale = "small", noAutoIcon = true })
 end
 
 UI.HELP = {
@@ -3817,6 +4183,50 @@ function UI.closeDialog()
 	if (UI.dialog) then UI.dialog:kill() end
 	UI.dialog = nil
 	UI.modalOpen = false
+end
+
+function UI.popupMenu(x, y, items, o)
+	o = o or {}
+	if (UI.dialog) then UI.dialog:kill() end
+	UI.modalOpen = true
+	local shade = UIElement:new({
+		globalid = TB_MENU_HUB_GLOBALID,
+		pos = { 0, 0 }, size = { WIN_W, WIN_H },
+		bgColor = { 0, 0, 0, 0 }, interactive = true
+	})
+	UI.dialog = shade
+	shade:addMouseHandlers(function() UI.closeDialog() end)
+	local rowH, sepH, pad = ROW, 7, 4
+	local W = o.width or floor(210 * UI.k)
+	local H = pad * 2
+	for _, it in ipairs(items) do
+		H = H + ((it == false) and sepH or (it.header and rowH - 4 or rowH + 1))
+	end
+	H = math.min(H, WIN_H - 8)
+	x = MS.clamp(floor(x), 4, WIN_W - W - 4)
+	y = MS.clamp(floor(y), 4, WIN_H - H - 4)
+	local box = shade:addChild({ pos = { x, y }, size = { W, H }, bgColor = C.darkest, shapeType = ROUNDED, rounded = UI.r(5), interactive = true })
+	box:addMouseHandlers(function() end)
+	local yy = pad
+	for _, it in ipairs(items) do
+		if (it == false) then
+			box:addChild({ pos = { 8, yy + floor(sepH / 2) }, size = { W - 16, 1 }, bgColor = C.light })
+			yy = yy + sepH
+		elseif (it.header) then
+			label(box, 10, yy, W - 20, rowH - 4, it.header, LEFTMID, "small")
+			yy = yy + rowH - 4
+		else
+			local fn = it[2]
+			button(box, pad, yy, W - pad * 2, rowH, it[1], function()
+				UI.closeDialog()
+				if (fn) then fn() end
+				UI.requestRefresh()
+			end, { align = LEFTMID, scale = "body", disabled = it.disabled, icon = it.icon, noAutoIcon = not it.icon, color = C.darkest, active = it.checked, tip = it.tip })
+			if (it.key) then label(box, W - pad - 92, yy, 86, rowH, it.key, RIGHTMID, "small") end
+			yy = yy + rowH + 1
+		end
+	end
+	return box
 end
 
 function UI.enterTest()

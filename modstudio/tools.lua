@@ -1121,7 +1121,6 @@ local function contactPoint(a, b)
 	return V.lerp(pa, pb, 0.5)
 end
 
--- "a:b" -> link index, both ways round.
 local function linkedPairs()
 	local set = {}
 	for j, ej in pairs(MS.ejs) do
@@ -1133,23 +1132,8 @@ local function linkedPairs()
 	return set
 end
 
--- A weld is one hidden link with range 0..0 and no motor, the same as the
--- game's own rigid multi-part swords. Links in Toribash are soft, though: they
--- give way in proportion to the weight they hold. Tested in game with arms of
--- three blocks sticking out of a post: mass 1, 0.1 and 0.01 all sagged; 0.001
--- and 0.0001 stayed perfectly still. A second crossed hinge, a brake motor and
--- link hardness didn't help (the motor made it worse or exploded). So welding
--- also makes the welded pieces light, and unwelding gives them their weight back.
---
---
--- In-game test (three light blocks curling up from a post, 20 degrees per
--- joint): a 0..0 range with the axis along the bend kept the built curl.
--- Ranges pinned to the built angle, or narrow ranges around it, did worse. So a
--- weld is range 0..0 with its axis along the turn between the two pieces.
 MS.WELD = { range = 0.001, mass = 0.001 }
 
--- The turn that takes piece a's orientation to piece b's, as a world axis (and
--- the range to use, always 0: the game holds the built angle at 0).
 local function weldPose(a, b)
 	local R1, R2 = MS.objRot(a), MS.objRot(b)
 	local Rr = M.mul(M.transpose(R1), R2)
@@ -1158,7 +1142,6 @@ local function weldPose(a, b)
 	if (ang < 1e-4) then return { 1, 0, 0 }, 0 end
 	local u
 	if (math.pi - ang < 1e-3) then
-		-- Half turn: the axis is the column of (Rr + I) with the biggest size.
 		local best = 0
 		for k = 1, 3 do
 			local col = { Rr[1][k], Rr[2][k], Rr[3][k] }
@@ -1176,7 +1159,6 @@ local function weldOpts(stop)
 	return { hi = stop, lo = stop, force = 0, speed = 0, visible = false }
 end
 
--- Pieces made light during the current weld action, for the message.
 local lightened = 0
 
 local function lighten(idx)
@@ -1196,7 +1178,6 @@ local function lightMsg()
 		" light (mass " .. MS.WELD.mass .. ") so the welds hold - Unweld gives the weight back."
 end
 
--- Creates a weld. Returns the link index, or nil.
 local function weldLink(a, b, pos)
 	local axis, stop = weldPose(a, b)
 	local n = hinge(a, b, pos, axis, weldOpts(stop))
@@ -1204,15 +1185,11 @@ local function weldLink(a, b, pos)
 	return n
 end
 
--- Is this hidden link part of one of Mod Studio's welds (any version)?
--- A weld is a hidden link whose range is pinned to one angle (older versions
--- used 0..0 or a tiny +-0.001 range).
 local function isWeld(ej)
 	if (not ej or ej.visible) then return false end
 	return math.abs((ej.histop or 0) - (ej.lostop or 0)) <= MS.WELD.range * 2.5
 end
 
--- After links are removed: pieces with no weld left get their weight back.
 local function restoreWeights(objs)
 	local welded = {}
 	for _, ej in pairs(MS.ejs) do
@@ -1244,8 +1221,6 @@ local function weldLinksBetween(a, b)
 	return out
 end
 
--- Brings an existing weld between a and b (made by any earlier version) up to
--- the current kind: one link held at the built angle, no motor, light pieces.
 local function stiffenPair(a, b)
 	local links = weldLinksBetween(a, b)
 	if (#links == 0) then return false end
@@ -1253,13 +1228,11 @@ local function stiffenPair(a, b)
 	for i, j in ipairs(links) do
 		local ej = MS.ejs[j]
 		if (i > 1) then
-			-- Earlier versions made two crossed hinges; one is enough.
 			pcall(delete_mod_envjoint, j)
 			MS.ejs[j] = nil
 			if (MS.ejSel == j) then MS.ejSel = nil end
 			changed = true
 		else
-			-- Point the axis along the pieces' built turn and pin the range there.
 			local axis, stop = weldPose(ej.obj1, ej.obj2)
 			local function off(x, y) return math.abs((x or 0) - y) > 1e-4 end
 			if (off(ej.histop, stop) or off(ej.lostop, stop) or off(ej.axis_x, axis[1]) or off(ej.axis_y, axis[2])
@@ -1283,17 +1256,9 @@ local function isTriSlice(idx)
 	return m and m.tri and MS.tris[m.tri] and true or false
 end
 
--- ---------------------------------------------------------------------------
--- Trimming welded pieces so they don't overlap. Pieces that overlap push
--- against each other in game even when welded, so the build shakes and bends.
--- Before welding, one piece of each overlapping pair is made shorter from the
--- overlapping end only (its far end stays put), by the smallest cut that leaves
--- a hair-thin gap. Moving pieces instead broke curved builds like arches.
--- ---------------------------------------------------------------------------
 MS.WELD_GAP = 0.001
-MS.WELD_MIN_KEEP = 0.2 -- never cut a piece below 20% of its size
+MS.WELD_MIN_KEEP = 0.2
 
--- How far b sinks into a (> 0 = overlapping) and the direction from a to b.
 local function penetration(a, b)
 	if (a.sphere and b.sphere) then
 		local d = V.sub(b.c, a.c)
@@ -1321,8 +1286,6 @@ local function nodeVolume(key)
 	return v
 end
 
--- The smallest trim of object idx that clears `other`. Returns the cut size and
--- a function that applies it, or nil when no trim within the limit works.
 local DIM_FIELDS = { "dims_x", "dims_y", "dims_z" }
 local function trimPlan(idx, other)
 	local o = MS.objs[idx]
@@ -1330,21 +1293,18 @@ local function trimPlan(idx, other)
 	local b = weldBox(idx)
 	local need, keep = MS.WELD_GAP, MS.WELD_MIN_KEEP
 	if (o.type == 0) then
-		-- Sphere: only the radius can change.
 		local r = o.dims_x or 0
 		local s = penetration(b, other) + need
 		if (s <= 0 or r - s < r * keep) then return nil end
 		return s, function() MS.objSet(idx, "dims_x", r - s) end
 	end
 	local ax = boxAxes(b)
-	-- Box: any of its three sides. Cylinder: only its length (local z).
 	local sides = o.type == 2 and { 3 } or { 1, 2, 3 }
 	local best
 	for _, k in ipairs(sides) do
 		local field = o.type == 2 and "dims_y" or DIM_FIELDS[k]
 		local maxS = (o[field] or 0) * (1 - keep)
 		for _, sign in ipairs({ 1, -1 }) do
-			-- sign 1 cuts the +axis end, so the centre slides toward -axis.
 			local function trial(s)
 				local h = { b.h[1], b.h[2], b.h[3] }
 				h[k] = h[k] - s / 2
@@ -1367,10 +1327,6 @@ local function trimPlan(idx, other)
 	end
 end
 
--- keys: the nodes to fix. pickMover(ka, kb) returns the key that should be
--- trimmed first; the other one is tried if that can't be. Triangles are never
--- trimmed (their slices are rebuilt from the triangle's corners).
--- Returns how many trims were made, the biggest cut, and overlaps left unfixed.
 local function trimNodes(keys, pickMover)
 	local count, biggest, failed = 0, 0, 0
 	for _ = 1, 6 do
@@ -1405,18 +1361,8 @@ local function trimNodes(keys, pickMover)
 	return count, biggest, failed
 end
 
--- ---------------------------------------------------------------------------
--- Single-axis rotations. In-game test: a welded arch whose blocks were turned on
--- two axes (rot -90 0 -22.5 ...) pulled itself straight, while the same arch
--- with each block turned on one axis only (rot 0 -22.5 0, sides swapped to
--- match) kept its curve. The game works out a link's locked angle in a way that
--- only matches the pieces when they're turned around one axis. A box looks the
--- same whichever way its sides are labelled, so before welding each box is
--- relabelled (sides swapped) to the equivalent turn with the fewest axes.
--- ---------------------------------------------------------------------------
 local BOX_TURNS
 
--- The 24 ways to relabel a box's axes: new axis k is old axis p[k] (times sign).
 local function boxTurns()
 	if (BOX_TURNS) then return BOX_TURNS end
 	BOX_TURNS = {}
@@ -1447,24 +1393,20 @@ local function axesUsed(x, y, z)
 	return n
 end
 
--- Rewrites one object to an equivalent single-axis turn if it can.
--- Returns "changed", "ok" (already one axis or less) or "multi" (can't be).
 local function makeSingleAxis(idx)
 	local o = MS.objs[idx]
 	if (not o) then return "ok" end
 	local cur = axesUsed(o.rot_x or 0, o.rot_y or 0, o.rot_z or 0)
 	if (cur <= 1) then return "ok" end
 	if (o.type == 0) then
-		-- A sphere looks the same however it's turned.
 		MS.objSet(idx, "rot_x", 0); MS.objSet(idx, "rot_y", 0); MS.objSet(idx, "rot_z", 0)
 		return "changed"
 	end
 	local m = MS.meta[idx]
-	if (m and m.useModel) then return "multi" end -- relabelling would turn its 3D model
+	if (m and m.useModel) then return "multi" end
 	local R = MS.objRot(idx)
 	local best
 	for _, t in ipairs(boxTurns()) do
-		-- A cylinder's length runs along its own z, so z has to stay z.
 		if (o.type ~= 2 or t.p[3] == 3) then
 			local x, y, z = M.toEuler(M.mul(R, t.S))
 			local n = axesUsed(x, y, z)
@@ -1482,7 +1424,6 @@ local function makeSingleAxis(idx)
 	return "changed"
 end
 
--- objs: object indices. Returns how many were rewritten and how many can't be.
 local function makeAllSingleAxis(objs)
 	local changed, multi = 0, 0
 	for _, idx in ipairs(objs) do
@@ -1546,7 +1487,6 @@ function MS.weldSelection()
 	MS.pushUndo("Weld")
 	lightened = 0
 	local axisChanged, axisMulti = makeAllSingleAxis(list)
-	-- Trim the smaller piece of each overlapping pair.
 	local _, selNodes = MS.selKeys()
 	local moves, biggest, failed = trimNodes(selNodes, function(ka, kb)
 		return nodeVolume(ka) < nodeVolume(kb) and ka or kb
@@ -1607,7 +1547,6 @@ function MS.weldSelection()
 	if (MS.UI and MS.UI.requestRefresh) then MS.UI.requestRefresh() end
 end
 
--- Every parent/child pair in the selected branches, as { parent = key, child = key }.
 local function branchPairs()
 	local H = MS.hier()
 	local _, list = MS.selKeys()
@@ -1623,7 +1562,6 @@ local function branchPairs()
 	return out, #list
 end
 
--- The two closest objects between two nodes (a triangle node has several slices).
 local function closestPair(pk, ck, boxes)
 	local best, ba, bb = math.huge, nil, nil
 	for _, a in ipairs(MS.nodeObjs(pk)) do
@@ -1637,7 +1575,6 @@ local function closestPair(pk, ck, boxes)
 	return ba, bb
 end
 
--- Every link index between two nodes.
 local function nodeLinks(pk, ck, existing)
 	local out = {}
 	for _, a in ipairs(MS.nodeObjs(pk)) do
@@ -1665,8 +1602,6 @@ function MS.weldToChildren()
 	end
 	MS.pushUndo("Weld to children")
 	lightened = 0
-	-- Every node in the selected branches, parents included. Of an overlapping
-	-- pair, the one lower in the hierarchy is trimmed (smaller one if level).
 	local H = MS.hier()
 	local branch, inBranch = {}, {}
 	local function addKey(k)
