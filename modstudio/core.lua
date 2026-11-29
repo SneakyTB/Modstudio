@@ -147,6 +147,7 @@ MS.DEFAULT_SETTINGS = {
 	modelDepth = 2,
 	assetNote = false,
 	symmetry = false,
+	dragLog = false,
 	bodyGizmo = true,
 	moveChildren = true,
 	showHierarchy = true,
@@ -169,8 +170,8 @@ MS.DEFAULT_SETTINGS = {
 	hoverOutline = "white",
 	outlineWidth = 1.5,
 	gizmoWidth = 1,
-	folded = { ["obj:thrust"] = true, ["obj:trigger"] = true, ["players:thrust"] = true, ["players:trigger"] = true,
-		["players:tools"] = true, ["joints:trigger"] = true, ["joints:tools"] = true },
+	folded = { ["obj:thrust"] = true, ["obj:model"] = true, ["players:thrust"] = true, ["players:limbs"] = true,
+		["joints:limbs"] = true },
 	firstRun = true,
 	panelX = nil,
 	panelY = nil
@@ -382,6 +383,22 @@ MS.BODY_NAMES = {
 	"R Thigh", "L Thigh", "L Leg", "R Leg", "R Foot", "L Foot"
 }
 MS.NUM_BODIES = 21
+
+-- How the game places a body part (measured in game with a probe, Nov 2026):
+-- its stored pos is where it would sit unrotated, and its rotation then swings
+-- it around one joint:  centre = pivot + R * (pos - pivot).  Pivot joint per
+-- classic body (false = turns around its own centre). The lower legs turn
+-- around the ankle, not the knee; feet and groin around their own centre.
+MS.BODY_PIVOT = { [0] = 0, 1, 2, 3, false, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 18, false, false }
+
+-- The point body b turns around, in mod space, or nil for its own centre.
+function MS.bodyPivot(p, b)
+	local j = MS.BODY_PIVOT[b]
+	if (not j) then return nil end
+	local o = MS.joints[p] and MS.joints[p][j]
+	if (not o or not o.pos_x) then return nil end
+	return { o.pos_x, o.pos_y, o.pos_z }
+end
 
 MS.JOINT_NAMES = {
 	[0] = "Neck", "Chest", "Lumbar", "Abs",
@@ -814,6 +831,19 @@ function MS.ejSet(idx, f, v)
 	MS.markDirty()
 end
 
+-- Tori and Uke share one fighter in the mod maker (measured in game: moving a
+-- body part or joint on one player moves it on the other too). After each
+-- change, the other players' copies are read back from the game so Mod Studio
+-- never works from a stale copy (that made parts jump back or not move).
+local function syncOthers(cache, getFn, p, i, f, conv)
+	for q, parts in pairs(cache) do
+		if (q ~= p and parts[i]) then
+			local ok, ov = pcall(getFn, q, i, f)
+			if (ok and ov ~= nil) then parts[i][f] = normalize(f, conv and conv(f, ov) or ov) end
+		end
+	end
+end
+
 function MS.bodySet(p, b, f, v)
 	local o = MS.bodies[p] and MS.bodies[p][b]
 	if (not o or MS.unsupported.body[f]) then
@@ -822,6 +852,7 @@ function MS.bodySet(p, b, f, v)
 	v = normalize(f, v)
 	o[f] = v
 	pcall(set_mod_body, p, b, f, toEngine(f, v))
+	syncOthers(MS.bodies, get_mod_body, p, b, f, fromEngine)
 	MS.markDirty()
 end
 
@@ -833,6 +864,7 @@ function MS.jointSet(p, j, f, v)
 	v = normalize(f, v)
 	o[f] = v
 	pcall(set_mod_joint, p, j, f, v)
+	syncOthers(MS.joints, get_mod_joint, p, j, f)
 	MS.markDirty()
 end
 
@@ -2551,57 +2583,87 @@ function MS.startRules(n, c0, yaw0)
 	return pos, rot
 end
 
-function MS.faceToggle(p)
+-- Placing whole players (measured in game with a probe, Nov 2026): with a
+-- custom start position set, each player's head goes to one fixed base point
+-- plus that player's engageplayerpos offset (plain world axes), and
+-- engageplayerrot turns the player around his head (the head stays put; the
+-- facing equals the rotation). So a move is exact in two steps, no restart:
+-- 1) set every offset to zero, keeping each player's facing, and read where
+--    the heads land (the base point); 2) offset = wanted head - base point.
+-- (The old way worked from body centres and corrected itself over several
+-- match restarts, which made players jump.)
+-- p, d: player and world move; turn: extra degrees for p; keepCentre: after
+-- turning, shift p back so he turns on the spot instead of around his head.
+function MS.placePlayers(p, d, turn, opts)
+	opts = opts or {}
+	local V = MS.V
 	local n = math.max(2, MS.numPlayers or 2)
-	local f = { p = p, n = n, c0 = {}, yaw0 = {}, tries = 0 }
+	local heads, yaws, centres = {}, {}, {}
 	for i = 0, n - 1 do
-		f.c0[i] = MS.playerWorldCenter(i)
-		f.yaw0[i] = yawOf(i)
-		if (not f.c0[i] or not f.yaw0[i]) then
+		local w = MS.bodyWorld(i, 0)
+		heads[i], yaws[i], centres[i] = w and w.pos, yawOf(i), MS.playerWorldCenter(i)
+		if (not heads[i] or not yaws[i]) then
 			MS.toast("Can't read where the players are right now")
 			return false
 		end
 	end
-	local pos, rot = MS.startRules(n, f.c0, f.yaw0)
-	f.pos, f.rot = pos, rot
-	f.rotBase = {}
-	for i = 1, n do f.rotBase[i] = rot[i][3] end
-
-	f.want = {}
-	for i = 0, n - 1 do f.want[i] = f.yaw0[i] + (i == p and 180 or 0) end
-	rot[p + 1][3] = rot[p + 1][3] + 180
-	f.rotBase[p + 1] = rot[p + 1][3]
-	MS.pushUndo("Face the other way")
-	MS.faceFlipped[p] = not MS.faceFlipped[p]
-	MS.faceFix = f
-	applyFace(f)
+	-- A whole-player drag has already moved p's bodies on screen as a preview.
+	if (opts.previewed) then
+		heads[p] = V.sub(heads[p], d)
+		if (centres[p]) then centres[p] = V.sub(centres[p], d) end
+	end
+	heads[p] = V.add(heads[p], d)
+	yaws[p] = yaws[p] + (turn or 0)
+	if (opts.label) then MS.pushUndo(opts.label) end
+	MS.faceFix = nil
+	local zero, rot = {}, {}
+	for i = 1, n do
+		zero[i] = { 0, 0, 0 }
+		rot[i] = { 0, 0, MS.round(yaws[i - 1], 0.001) }
+	end
+	MS.setRule("engageplayerrot", joinTriples(rot))
+	MS.setRule("engageplayerpos", joinTriples(zero))
+	MS.needRefresh = true
+	MS.flush(true)
+	MS.afterFrames(3, function()
+		local pos = {}
+		for i = 0, n - 1 do
+			local w = MS.bodyWorld(i, 0)
+			if (not w) then MS.toast("Couldn't place the players - try again"); return end
+			pos[i + 1] = V.sub(heads[i], w.pos)
+		end
+		MS.setRule("engageplayerpos", joinTriples(pos))
+		MS.needRefresh = true
+		MS.flush(true)
+		if (not (opts.keepCentre and centres[p])) then
+			if (opts.doneMsg) then MS.toast(opts.doneMsg) end
+			return
+		end
+		MS.afterFrames(3, function()
+			local c = MS.playerWorldCenter(p)
+			if (c) then
+				local want = V.add(centres[p], d)
+				local fix = V.sub(want, c)
+				pos[p + 1] = V.add(pos[p + 1], { fix[1], fix[2], 0 })
+				MS.setRule("engageplayerpos", joinTriples(pos))
+				MS.needRefresh = true
+				MS.flush(true)
+			end
+			if (opts.doneMsg) then MS.toast(opts.doneMsg) end
+		end)
+	end)
 	return true
+end
+
+function MS.faceToggle(p)
+	local ok = MS.placePlayers(p, { 0, 0, 0 }, 180, { label = "Face the other way", keepCentre = true, doneMsg = "Turned around" })
+	if (ok) then MS.faceFlipped[p] = not MS.faceFlipped[p] end
+	return ok
 end
 
 function MS.movePlayerBy(p, d, opts)
 	opts = opts or {}
-	local n = math.max(2, MS.numPlayers or 2)
-	local V = MS.V
-	local f = { p = p, n = n, c0 = {}, yaw0 = {}, tries = 0, want = {} }
-	for i = 0, n - 1 do
-		f.c0[i] = MS.playerWorldCenter(i)
-		f.yaw0[i] = yawOf(i)
-		if (not f.c0[i] or not f.yaw0[i]) then
-			MS.toast("Can't read where the players are right now")
-			return false
-		end
-		f.want[i] = f.yaw0[i]
-	end
-
-	if (opts.previewed) then f.c0[p] = V.sub(f.c0[p], d) end
-	local pos, rot = MS.startRules(n, f.c0, f.yaw0)
-	if (opts.label) then MS.pushUndo(opts.label) end
-	pos[p + 1] = V.add(pos[p + 1], d)
-	f.c0[p] = V.add(f.c0[p], d)
-	f.pos, f.rot = pos, rot
-	MS.faceFix = f
-	applyFace(f)
-	return true
+	return MS.placePlayers(p, d, 0, { label = opts.label, previewed = opts.previewed })
 end
 
 function MS.hasCustomPlacement()

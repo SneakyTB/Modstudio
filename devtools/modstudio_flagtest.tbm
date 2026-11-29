@@ -1,0 +1,235 @@
+# Mod Studio flag test: what does each env_obj flag bit do?
+
+gamerule
+engagedistance 100
+
+
+# platform under white
+env_obj 1
+shape box
+pos -6.00 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# white cube, flag 0
+env_obj 2
+shape box
+pos -6.00 5 3
+color 1 1 1 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 0
+
+# platform under grey
+env_obj 3
+shape box
+pos -4.30 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# grey cube, flag 8
+env_obj 4
+shape box
+pos -4.30 5 3
+color 0.5 0.5 0.5 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 8
+
+# platform under red
+env_obj 5
+shape box
+pos -2.60 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# red cube, flag 1
+env_obj 6
+shape box
+pos -2.60 5 3
+color 1 0 0 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 1
+
+# platform under orange
+env_obj 7
+shape box
+pos -0.90 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# orange cube, flag 2
+env_obj 8
+shape box
+pos -0.90 5 3
+color 1 0.5 0 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 2
+
+# platform under yellow
+env_obj 9
+shape box
+pos 0.80 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# yellow cube, flag 4
+env_obj 10
+shape box
+pos 0.80 5 3
+color 1 1 0 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 4
+
+# platform under green
+env_obj 11
+shape box
+pos 2.50 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# green cube, flag 16
+env_obj 12
+shape box
+pos 2.50 5 3
+color 0 0.8 0 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 16
+
+# platform under cyan
+env_obj 13
+shape box
+pos 4.20 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# cyan cube, flag 32
+env_obj 14
+shape box
+pos 4.20 5 3
+color 0 0.9 0.9 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 32
+
+# platform under purple
+env_obj 15
+shape box
+pos 5.90 5 1
+color 0.25 0.25 0.25 1
+rot 0 0 0
+sides 1 1 0.2
+mass 1
+flag 8
+
+# purple cube, flag 64
+env_obj 16
+shape box
+pos 5.90 5 3
+color 0.6 0 1 1
+rot 0 0 0
+sides 0.4 0.4 0.4
+mass 1
+flag 64
+
+# white small cube on Tori, flag 0
+env_obj 17
+shape box
+pos 1.00 0.9 3.6
+color 1 1 1 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 0
+
+# red small cube on Tori, flag 1
+env_obj 18
+shape box
+pos -0.35 0.9 3.5
+color 1 0 0 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 1
+
+# orange small cube on Tori, flag 2
+env_obj 19
+shape box
+pos 0.05 0.9 3.5
+color 1 0.5 0 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 2
+
+# yellow small cube on Tori, flag 4
+env_obj 20
+shape box
+pos 0.45 0.9 3.5
+color 1 1 0 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 4
+
+# green small cube on Tori, flag 16
+env_obj 21
+shape box
+pos 1.55 0.9 3.5
+color 0 0.8 0 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 16
+
+# cyan small cube on Tori, flag 32
+env_obj 22
+shape box
+pos 1.95 0.9 3.5
+color 0 0.9 0.9 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 32
+
+# purple small cube on Tori, flag 64
+env_obj 23
+shape box
+pos 2.35 0.9 3.5
+color 0.6 0 1 1
+rot 0 0 0
+sides 0.2 0.2 0.2
+mass 1
+flag 64

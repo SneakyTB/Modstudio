@@ -649,9 +649,14 @@ local function swatchesRow(holder, y, w, e)
 	end
 end
 
+-- Sections that start folded until you open them (rarely used).
+UI.DEFAULT_FOLDED = { ["obj:model"] = true, ["obj:thrust"] = true, ["players:thrust"] = true,
+	["players:limbs"] = true, ["joints:limbs"] = true }
+
 function UI.isFolded(id)
 	local f = MS.settings.folded
-	return f and f[id] == true
+	if (f and f[id] ~= nil) then return f[id] == true end
+	return UI.DEFAULT_FOLDED[id] == true
 end
 
 function UI.setFolded(id, folded)
@@ -670,6 +675,63 @@ function UI.sections(list)
 		end
 	end
 	return out
+end
+
+-- A row of sub-tabs above a panel: each group holds one or more sections and
+-- only the open group is shown, so a panel never has everything on screen at
+-- once.
+-- groups = { { id, label, { {sectionId, title, fn}, ... } }, ... }
+-- Returns the new y and the entries for the open group.
+function UI.subTabs(pane, y, w, key, groups)
+	MS.settings.subTabs = MS.settings.subTabs or {}
+	local cur = MS.settings.subTabs[key]
+	local open = groups[1]
+	for _, g in ipairs(groups) do
+		if (g[1] == cur) then open = g end
+	end
+	local items = {}
+	for _, g in ipairs(groups) do
+		table.insert(items, { g[2], function()
+			MS.settings.subTabs[key] = g[1]
+			MS.saveSettings()
+			UI.requestRefresh()
+		end, active = g == open })
+	end
+	buttonRow(pane, PAD, y, w, ROW, items)
+	y = y + ROW + GAP * 2
+	-- The tab's main section is always open (no fold bar); extra sections fold.
+	local entries = open[3][1][3]() or {}
+	local rest = {}
+	for i = 2, #open[3] do rest[#rest + 1] = open[3][i] end
+	for _, e in ipairs(UI.sections(rest)) do table.insert(entries, e) end
+	return y, entries
+end
+
+-- Sub-tabs for a plain list split by headers: each group takes the header
+-- blocks whose label starts with one of its prefixes. Anything before the
+-- first header, or under a header no group claims, goes to the first group.
+-- groups = { { id, label, { "Header prefix", ... } }, ... }
+function UI.headerTabs(pane, y, w, key, entries, groups)
+	local buckets = {}
+	for i = 1, #groups do buckets[i] = {} end
+	local cur = 1
+	for _, e in ipairs(entries) do
+		if (e.kind == "header") then
+			cur = 1
+			for gi, g in ipairs(groups) do
+				for _, pre in ipairs(g[3]) do
+					if (e.label:sub(1, #pre) == pre) then cur = gi end
+				end
+			end
+		end
+		table.insert(buckets[cur], e)
+	end
+	local list = {}
+	for gi, g in ipairs(groups) do
+		local b = buckets[gi]
+		table.insert(list, { g[1], g[2], { { key .. ":" .. g[1], g[2], function() return b end } } })
+	end
+	return UI.subTabs(pane, y, w, key, list)
 end
 
 function UI.renderEntry(holder, y, e, w)
@@ -1715,14 +1777,17 @@ function UI.tabProperties(pane)
 		end
 		return entries
 	end
-	local entries = UI.sections({
-		{ "obj:transform", triId and "Triangle" or "Transform", function() return triId and triEntries(triId) or objTransformEntries() end },
-		{ "obj:look", "Look", function() return withProps("look", objLookEntries()) end },
-		{ "obj:model", "3D model", objModelEntries },
-		{ "obj:physics", "Physics", function() return withProps("physics", objPhysicsEntries()) end },
-		{ "obj:thrust", "Thrust", function() return withProps("thrust", objThrustEntries()) end },
-		{ "obj:trigger", "Trigger", function() return withProps("trigger", objTriggerEntries()) end },
-		{ "obj:info", "Info & parent", function() return withProps("all", objInfoEntries()) end }
+	local entries
+	y, entries = UI.subTabs(pane, y, w, "objects", {
+		{ "shape", "Shape", { { "obj:transform", triId and "Triangle" or "Transform", function() return triId and triEntries(triId) or objTransformEntries() end } } },
+		{ "look", "Look", {
+			{ "obj:look", "Look", function() return withProps("look", objLookEntries()) end },
+			{ "obj:model", "3D model", objModelEntries } } },
+		{ "physics", "Physics", {
+			{ "obj:physics", "Physics", function() return withProps("physics", objPhysicsEntries()) end },
+			{ "obj:thrust", "Thrust", function() return withProps("thrust", objThrustEntries()) end } } },
+		{ "trigger", "Trigger", { { "obj:trigger", "Trigger", function() return withProps("trigger", objTriggerEntries()) end } } },
+		{ "info", "Info", { { "obj:info", "Info & parent", function() return withProps("all", objInfoEntries()) end } } }
 	})
 	if (n > 1 and not triId) then
 		table.insert(entries, 1, { kind = "hint", label = "Editing " .. n .. " objects at once" })
@@ -1864,7 +1929,15 @@ function UI.tabCreate(pane)
 			{ "Drop to floor", MS.dropToFloor }, { "Snap to grid", MS.snapSelectionToGrid }, { "Reset rotation", MS.resetRotation }
 		} }
 	}
-	UI.paged(pane, PAD, pane.size.h - PAD * 2, entries, "create")
+	local w = pane.size.w - PAD * 2
+	local y
+	y, entries = UI.headerTabs(pane, PAD, w, "create", entries, {
+		{ "shapes", "Shapes", { "Shapes" } },
+		{ "build", "Build", { "Stairs", "Arena", "Checkerboard", "Block pyramid", "Curves" } },
+		{ "gadgets", "Gadgets", { "Moving obstacles", "Touch triggers", "Surface presets" } },
+		{ "select", "Selection", { "Selection tools" } }
+	})
+	UI.paged(pane, y, pane.size.h - y - PAD, entries, "create")
 end
 
 function UI.startLinkPick()
@@ -2237,15 +2310,19 @@ function UI.tabPlayers(pane)
 	end
 	return entries
 	end
-	local entries = UI.sections({
-		{ "players:shape", "Shape", function() return entriesFor("transform") end },
-		{ "players:physics", "Physics", function() return entriesFor("physics") end },
-		{ "players:thrust", "Thrust", function() return entriesFor("thrust") end },
-		{ "players:trigger", "Trigger", function() return entriesFor("trigger") end },
-		{ "players:tools", "Tools", function() return entriesFor("tools") end },
-		{ "players:limbs", "Add / remove limbs", function() return MS.Limbs and MS.Limbs.bodyEntries(p, b) or {} end },
-		{ "players:place", "Place players + dojo", function() return entriesFor("place") end }
+	local entries
+	y, entries = UI.subTabs(pane, y, w, "players", {
+		{ "shape", "Shape", { { "players:shape", "Shape", function() return entriesFor("transform") end } } },
+		{ "physics", "Physics", {
+			{ "players:physics", "Physics", function() return entriesFor("physics") end },
+			{ "players:thrust", "Thrust", function() return entriesFor("thrust") end } } },
+		{ "trigger", "Trigger", { { "players:trigger", "Trigger", function() return entriesFor("trigger") end } } },
+		{ "tools", "Tools", {
+			{ "players:tools", "Tools", function() return entriesFor("tools") end },
+			{ "players:limbs", "Add / remove limbs", function() return MS.Limbs and MS.Limbs.bodyEntries(p, b) or {} end } } },
+		{ "place", "Place", { { "players:place", "Place players + dojo", function() return entriesFor("place") end } } }
 	})
+	table.insert(entries, 1, { kind = "hint", scale = "small", label = "Tori and Uke share one body: changes show on both" })
 	UI.paged(pane, y, pane.size.h - y - PAD, entries, "players")
 end
 
@@ -2378,13 +2455,16 @@ function UI.tabJoints(pane)
 	end
 	return entries
 	end
-	local entries = UI.sections({
-		{ "joints:main", "Joint", function() return entriesFor("main") end },
-		{ "joints:limbs", "Add / connect joints", function() return MS.Limbs and MS.Limbs.jointEntries(p, j) or {} end },
-		{ "joints:physics", "Physics", function() return entriesFor("physics") end },
-		{ "joints:trigger", "Trigger", function() return entriesFor("trigger") end },
-		{ "joints:tools", "Tools", function() return entriesFor("tools") end }
+	local entries
+	y, entries = UI.subTabs(pane, y, w, "joints", {
+		{ "main", "Joint", { { "joints:main", "Joint", function() return entriesFor("main") end } } },
+		{ "physics", "Physics", { { "joints:physics", "Physics", function() return entriesFor("physics") end } } },
+		{ "trigger", "Trigger", { { "joints:trigger", "Trigger", function() return entriesFor("trigger") end } } },
+		{ "tools", "Tools", {
+			{ "joints:tools", "Tools", function() return entriesFor("tools") end },
+			{ "joints:limbs", "Add / connect joints", function() return MS.Limbs and MS.Limbs.jointEntries(p, j) or {} end } } }
 	})
+	table.insert(entries, 1, { kind = "hint", scale = "small", label = "Tori and Uke share one body: changes show on both" })
 	UI.paged(pane, y, pane.size.h - y - PAD, entries, "joints")
 end
 
@@ -2727,6 +2807,7 @@ function UI.tabSettings(pane)
 		{ kind = "header", label = "Dragging" },
 		tog("Scroll pushes what you drag", "scrollPush", "While you drag the gizmo, the wheel moves the selection away from / toward the camera. Shift+scroll zooms instead"),
 		tog("Alt + gizmo drag makes a copy", "altDuplicate", "Hold Alt when you grab an arrow, ring or handle to drag out a duplicate"),
+		tog("Write a drag log", "dragLog", "For bug reports: every 3D click and body/joint/player drag goes to data/script/modstudio/draglog.txt"),
 		{ kind = "header", label = "Look" },
 		{ kind = "choice", label = "UI size", tip = "Makes every panel, button and text bigger or smaller",
 			get = function() return st.uiScale or 1 end,
@@ -2821,7 +2902,14 @@ function UI.tabSettings(pane)
 	for _, e in ipairs(list) do
 		if (e) then table.insert(entries, e) end
 	end
-	UI.paged(pane, PAD, pane.size.h - PAD * 2, entries, "settings")
+	local w = pane.size.w - PAD * 2
+	local y
+	y, entries = UI.headerTabs(pane, PAD, w, "settings", entries, {
+		{ "editing", "Editing", { "Snapping", "Dragging", "Parent", "Gizmo" } },
+		{ "look", "Look", { "Look", "View", "Panels", "3D view" } },
+		{ "saving", "Saving", { "Saving", "Engine units" } }
+	})
+	UI.paged(pane, y, pane.size.h - y - PAD, entries, "settings")
 end
 
 local function usageBar(holder, y, w, labelText, used, limit, note)

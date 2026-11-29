@@ -1,0 +1,495 @@
+# Mod Studio weld test 4: three copies of the arch
+
+gamerule
+engagedistance 100
+
+# Original arch (red)
+env_obj 1
+shape box
+pos 3.110 -12.000 0.280
+color 1 0 0 1
+rot -90.00 -0.00 -7.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 2
+shape box
+pos 2.960 -12.000 0.810
+color 1 0 0 1
+rot -90.00 -0.00 -22.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 3
+shape box
+pos 2.690 -12.000 1.290
+color 1 0 0 1
+rot -90.00 -0.00 -37.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 4
+shape box
+pos 2.290 -12.000 1.690
+color 1 0 0 1
+rot -90.00 -0.00 -52.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 5
+shape box
+pos 1.810 -12.000 1.960
+color 1 0 0 1
+rot -90.00 -0.00 -67.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 6
+shape box
+pos 1.280 -12.000 2.110
+color 1 0 0 1
+rot -90.00 -0.00 -82.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 7
+shape box
+pos 0.720 -12.000 2.110
+color 1 0 0 1
+rot -90.00 -0.00 -97.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 8
+shape box
+pos 0.190 -12.000 1.960
+color 1 0 0 1
+rot -90.00 -0.00 -112.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 9
+shape box
+pos -0.290 -12.000 1.690
+color 1 0 0 1
+rot -90.00 -0.00 -127.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 10
+shape box
+pos -0.690 -12.000 1.290
+color 1 0 0 1
+rot -90.00 -0.00 -142.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 11
+shape box
+pos -0.960 -12.000 0.810
+color 1 0 0 1
+rot -90.00 -0.00 -157.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 12
+shape box
+pos -1.110 -12.000 0.280
+color 1 0 0 1
+rot -90.00 -0.00 -172.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+# Same shape, one-axis rotations (green)
+env_obj 13
+shape box
+pos 3.110 -17.000 0.280
+color 0 1 0 1
+rot 0 -7.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 14
+shape box
+pos 2.960 -17.000 0.810
+color 0 1 0 1
+rot 0 -22.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 15
+shape box
+pos 2.690 -17.000 1.290
+color 0 1 0 1
+rot 0 -37.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 16
+shape box
+pos 2.290 -17.000 1.690
+color 0 1 0 1
+rot 0 -52.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 17
+shape box
+pos 1.810 -17.000 1.960
+color 0 1 0 1
+rot 0 -67.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 18
+shape box
+pos 1.280 -17.000 2.110
+color 0 1 0 1
+rot 0 -82.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 19
+shape box
+pos 0.720 -17.000 2.110
+color 0 1 0 1
+rot 0 -97.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 20
+shape box
+pos 0.190 -17.000 1.960
+color 0 1 0 1
+rot 0 -112.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 21
+shape box
+pos -0.290 -17.000 1.690
+color 0 1 0 1
+rot 0 -127.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 22
+shape box
+pos -0.690 -17.000 1.290
+color 0 1 0 1
+rot 0 -142.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 23
+shape box
+pos -0.960 -17.000 0.810
+color 0 1 0 1
+rot 0 -157.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+env_obj 24
+shape box
+pos -1.110 -17.000 0.280
+color 0 1 0 1
+rot 0 -172.50 0
+sides 0.25 2.0 0.6
+mass 0.001
+
+# Original arch, feet fixed (blue)
+env_obj 25
+shape box
+pos 3.110 -22.000 0.280
+color 0 0 1 1
+rot -90.00 -0.00 -7.50
+sides 0.25 0.6 2.0
+mass 0.001
+flag 8
+
+env_obj 26
+shape box
+pos 2.960 -22.000 0.810
+color 0 0 1 1
+rot -90.00 -0.00 -22.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 27
+shape box
+pos 2.690 -22.000 1.290
+color 0 0 1 1
+rot -90.00 -0.00 -37.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 28
+shape box
+pos 2.290 -22.000 1.690
+color 0 0 1 1
+rot -90.00 -0.00 -52.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 29
+shape box
+pos 1.810 -22.000 1.960
+color 0 0 1 1
+rot -90.00 -0.00 -67.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 30
+shape box
+pos 1.280 -22.000 2.110
+color 0 0 1 1
+rot -90.00 -0.00 -82.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 31
+shape box
+pos 0.720 -22.000 2.110
+color 0 0 1 1
+rot -90.00 -0.00 -97.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 32
+shape box
+pos 0.190 -22.000 1.960
+color 0 0 1 1
+rot -90.00 -0.00 -112.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 33
+shape box
+pos -0.290 -22.000 1.690
+color 0 0 1 1
+rot -90.00 -0.00 -127.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 34
+shape box
+pos -0.690 -22.000 1.290
+color 0 0 1 1
+rot -90.00 -0.00 -142.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 35
+shape box
+pos -0.960 -22.000 0.810
+color 0 0 1 1
+rot -90.00 -0.00 -157.50
+sides 0.25 0.6 2.0
+mass 0.001
+
+env_obj 36
+shape box
+pos -1.110 -22.000 0.280
+color 0 0 1 1
+rot -90.00 -0.00 -172.50
+sides 0.25 0.6 2.0
+mass 0.001
+flag 8
+
+env_obj_joint 1 4 5
+pos 2.010 -12.000 1.810
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 2 2 3
+pos 2.780 -12.000 1.060
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 3 6 7
+pos 0.970 -12.000 2.070
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 4 9 10
+pos -0.490 -12.000 1.440
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 5 7 8
+pos 0.430 -12.000 2.000
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 6 10 11
+pos -0.810 -12.000 1.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 7 8 9
+pos -0.060 -12.000 1.780
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 8 1 2
+pos 3.000 -12.000 0.570
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 9 3 4
+pos 2.440 -12.000 1.490
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 10 5 6
+pos 1.510 -12.000 2.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 11 11 12
+pos -1.010 -12.000 0.510
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 12 16 17
+pos 2.010 -17.000 1.810
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 13 14 15
+pos 2.780 -17.000 1.060
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 14 18 19
+pos 0.970 -17.000 2.070
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 15 21 22
+pos -0.490 -17.000 1.440
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 16 19 20
+pos 0.430 -17.000 2.000
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 17 22 23
+pos -0.810 -17.000 1.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 18 20 21
+pos -0.060 -17.000 1.780
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 19 13 14
+pos 3.000 -17.000 0.570
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 20 15 16
+pos 2.440 -17.000 1.490
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 21 17 18
+pos 1.510 -17.000 2.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 22 23 24
+pos -1.010 -17.000 0.510
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 23 28 29
+pos 2.010 -22.000 1.810
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 24 26 27
+pos 2.780 -22.000 1.060
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 25 30 31
+pos 0.970 -22.000 2.070
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 26 33 34
+pos -0.490 -22.000 1.440
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 27 31 32
+pos 0.430 -22.000 2.000
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 28 34 35
+pos -0.810 -22.000 1.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 29 32 33
+pos -0.060 -22.000 1.780
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 30 25 26
+pos 3.000 -22.000 0.570
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 31 27 28
+pos 2.440 -22.000 1.490
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 32 29 30
+pos 1.510 -22.000 2.010
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
+
+env_obj_joint 33 35 36
+pos -1.010 -22.000 0.510
+axis 0.00 -1.00 0.00
+range 0 0
+visible 0
