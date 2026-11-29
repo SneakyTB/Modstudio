@@ -1411,6 +1411,19 @@ local function pickObj(x, y)
 	return nil
 end
 
+function MS.pickAt(x, y)
+	local idx, objDist = pickObj(x, y)
+	objDist = objDist or math.huge
+	local bp, bb, bt = MS.pickBody(x, y)
+	local jp, jj, jt = MS.pickJoint(x, y)
+	bt = (bp ~= nil and bt) or math.huge
+	jt = (jp ~= nil and jt) or math.huge
+	if (bt < objDist and bt <= jt) then return { kind = "body", p = bp, b = bb } end
+	if (jt < objDist) then return { kind = "joint", p = jp, j = jj } end
+	if (idx) then return { kind = "obj", idx = idx } end
+	return nil
+end
+
 function MS.drawFloor3d()
 	if (not draw_line_3d) then return end
 	local camPos = camVectors()
@@ -1544,7 +1557,7 @@ function MS.viewportRect()
 	local W, H = WIN_W or 0, WIN_H or 0
 	local x0, y0, x1, y1 = 0, 0, W, H
 	if (not UI or not UI.roots or W <= 0 or H <= 0) then return x0, y0, x1, y1 end
-	local skip = { [UI.dialog or false] = true, [UI.help or false] = true }
+	local skip = { [UI.dialog or false] = true, [UI.help or false] = true, [UI.tour or false] = true }
 	for _, el in ipairs(UI.roots()) do
 		if (el and not skip[el] and not el.destroyed and el.displayed ~= false and el.pos and el.size) then
 			local x, y, w, h = el.pos.x, el.pos.y, el.size.w, el.size.h
@@ -1660,13 +1673,103 @@ local function sameHandle(h, t, k)
 	return h and h.type == t and (k == nil or h.k == k)
 end
 
+local OVERLAY = { hits = {} }
+
+local function overlayButton(x, y, w, h, label, on)
+	if (on) then set_color(0.86, 0.88, 0.91, 0.95) else set_color(0.1, 0.11, 0.14, 0.82) end
+	pcall(draw_quad, x, y, w, h)
+	if (on) then set_color(0.08, 0.09, 0.11, 1) else set_color(0.93, 0.94, 0.96, 1) end
+	pcall(draw_text, label, x + 8, y + math.floor((h - 16) / 2), 1)
+end
+
+function MS.drawOverlay()
+	OVERLAY.hits = {}
+	if (MS.testMode) then return end
+	local x0, y0, x1, y1 = MS.viewportRect()
+	if (x1 - x0 < 280 or y1 - y0 < 180) then return end
+	local UIm = MS.UI
+	local k = (UIm and UIm.k) or 1
+	local st = MS.settings
+	local h = math.floor(22 * k)
+	local items = {
+		{ st.space == "world" and "World" or "Local", UIm.toggleSpace, false },
+		{ "Snap", UIm.toggleSnap, st.snap },
+		{ "Grid", UIm.toggleGrid, st.showGrid },
+		{ "Look", function()
+			st.subTabs = st.subTabs or {}
+			st.subTabs.settings = "look"
+			UIm.selectTab("settings")
+		end, false }
+	}
+	local x, y = x1 - 8, y0 + 8
+	for i = #items, 1, -1 do
+		local it = items[i]
+		local ok, tw = pcall(get_string_length, it[1], 1)
+		tw = (ok and type(tw) == "number") and tw or 36
+		local w = tw + 16
+		x = x - w
+		overlayButton(x, y, w, h, it[1], it[3])
+		table.insert(OVERLAY.hits, { x = x, y = y, w = w, h = h, fn = it[2] })
+		x = x - 4
+	end
+	local r = math.floor(34 * k)
+	local cx, cy = x1 - 8 - r, y + h + 10 + r
+	MS.overlayBox = { x + 4, y, x1 - 8 - (x + 4), h + 10 + r * 2 }
+	set_color(0.1, 0.11, 0.14, 0.5)
+	pcall(draw_disk, cx, cy, 0, r, 32, 1, 0, 360, 0)
+	local _, _, _, right, up = camVectors()
+	local views = { "side", "front", "top" }
+	local names = { "X", "Y", "Z" }
+	local ends = {}
+	for i = 1, 3 do
+		local d = { i == 1 and 1 or 0, i == 2 and 1 or 0, i == 3 and 1 or 0 }
+		local sx, sy = V.dot(d, right), -V.dot(d, up)
+		ends[i] = { cx + sx * r * 0.7, cy + sy * r * 0.7, cx - sx * r * 0.7, cy - sy * r * 0.7 }
+	end
+	for i = 1, 3 do
+		local c, e = AXIS_COLORS[i], ends[i]
+		set_color(c[1], c[2], c[3], 0.45)
+		pcall(draw_disk, e[3], e[4], 0, math.max(3, 4 * k), 12, 1, 0, 360, 0)
+	end
+	for i = 1, 3 do
+		local c, e = AXIS_COLORS[i], ends[i]
+		set_color(c[1], c[2], c[3], 1)
+		pcall(draw_line, cx, cy, e[1], e[2], math.max(1.5, 2 * k))
+		pcall(draw_disk, e[1], e[2], 0, 8 * k, 16, 1, 0, 360, 0)
+		set_color(1, 1, 1, 1)
+		pcall(draw_text, names[i], e[1] - 4, e[2] - 8, 1)
+		local view = views[i]
+		table.insert(OVERLAY.hits, { cx = e[1], cy = e[2], r = 10 * k, fn = function() MS.viewFrom(view) end })
+	end
+end
+
+function MS.overlayClick(x, y)
+	for _, hit in ipairs(OVERLAY.hits) do
+		local inside
+		if (hit.r) then
+			inside = (x - hit.cx) ^ 2 + (y - hit.cy) ^ 2 <= hit.r ^ 2
+		else
+			inside = x >= hit.x and x <= hit.x + hit.w and y >= hit.y and y <= hit.y + hit.h
+		end
+		if (inside) then
+			hit.fn()
+			if (MS.UI and MS.UI.requestRefresh) then MS.UI.requestRefresh() end
+			return true
+		end
+	end
+	return false
+end
+
 function MS.draw2d()
 	local F = MS.frame
 	if (not F) then return end
 	MS.applyViewColors()
 
 	local UIm = MS.UI
-	if (UIm and (UIm.modalOpen or (UIm.help and not UIm.help.destroyed) or (UIm.dialog and not UIm.dialog.destroyed))) then return end
+	if (UIm and (UIm.modalOpen or (UIm.help and not UIm.help.destroyed) or (UIm.dialog and not UIm.dialog.destroyed))) then
+		if (UIm.tourState and not (UIm.dialog and not UIm.dialog.destroyed)) then MS.drawOverlay() end
+		return
+	end
 	local ow, gw = outlineW(), gizmoW()
 	local cx0, cy0, cx1, cy1 = MS.viewportRect()
 	CLIP = { cx0, cy0, cx1, cy1 }
@@ -1866,6 +1969,7 @@ function MS.draw2d()
 		cquad(drag.mx + 16, drag.my + 14, w + 12, 22)
 		text(s, drag.mx + 22, drag.my + 16)
 	end
+	MS.drawOverlay()
 end
 
 function MS.cameraTo(target, dir, dist, dur, stay)
@@ -2271,6 +2375,7 @@ function MS.onMouseDown(btn, x, y)
 			MS.cancelDrag()
 			return 1
 		end
+		G.rclick = { x = x, y = y }
 		return
 	end
 	if (btn == 4 or btn == 5) then
@@ -2284,6 +2389,8 @@ function MS.onMouseDown(btn, x, y)
 		return
 	end
 	if (btn ~= 1) then return end
+
+	if (MS.overlayClick(x, y)) then return 1 end
 
 	if (MS.settings.tool == "measure") then
 		MS.measureClick(x, y)
@@ -2443,6 +2550,14 @@ function MS.onMouseUp(btn, x, y)
 	if (not MS.active) then return end
 	if (btn == 1) then MS.UI.scrubbing = nil end
 	if (btn == 1 and MS.UI.endPointerDrag and MS.UI.endPointerDrag()) then return end
+	if (btn == 3 and G.rclick) then
+		local rc = G.rclick
+		G.rclick = nil
+		if (abs(x - rc.x) + abs(y - rc.y) < 6 and not MS.UI.isOverUI(x, y) and interactive()) then
+			MS.UI.openContextMenu(x, y)
+			return 1
+		end
+	end
 	if (btn ~= 1) then return end
 	if (G.dojoDrag) then
 		G.dojoDrag, G.dojoReadout = nil, nil
@@ -2528,7 +2643,9 @@ function MS.onKeyDown(key)
 		ch = string.char(96 + key)
 	end
 
-	if (ctrl and ch == "z") then
+	if (shift and not ctrl and ch == "a" and not G.drag) then
+		MS.UI.openAddMenu(G.mouseX or 0, G.mouseY or 0)
+	elseif (ctrl and ch == "z") then
 		if (shift) then MS.redo() else MS.undo() end
 	elseif (ctrl and ch == "y") then
 		MS.redo()
