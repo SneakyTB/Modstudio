@@ -649,7 +649,6 @@ local function swatchesRow(holder, y, w, e)
 	end
 end
 
--- Sections that start folded until you open them (rarely used).
 UI.DEFAULT_FOLDED = { ["obj:model"] = true, ["obj:thrust"] = true, ["players:thrust"] = true,
 	["players:limbs"] = true, ["joints:limbs"] = true }
 
@@ -677,11 +676,6 @@ function UI.sections(list)
 	return out
 end
 
--- A row of sub-tabs above a panel: each group holds one or more sections and
--- only the open group is shown, so a panel never has everything on screen at
--- once.
--- groups = { { id, label, { {sectionId, title, fn}, ... } }, ... }
--- Returns the new y and the entries for the open group.
 function UI.subTabs(pane, y, w, key, groups)
 	MS.settings.subTabs = MS.settings.subTabs or {}
 	local cur = MS.settings.subTabs[key]
@@ -699,7 +693,6 @@ function UI.subTabs(pane, y, w, key, groups)
 	end
 	buttonRow(pane, PAD, y, w, ROW, items)
 	y = y + ROW + GAP * 2
-	-- The tab's main section is always open (no fold bar); extra sections fold.
 	local entries = open[3][1][3]() or {}
 	local rest = {}
 	for i = 2, #open[3] do rest[#rest + 1] = open[3][i] end
@@ -707,10 +700,6 @@ function UI.subTabs(pane, y, w, key, groups)
 	return y, entries
 end
 
--- Sub-tabs for a plain list split by headers: each group takes the header
--- blocks whose label starts with one of its prefixes. Anything before the
--- first header, or under a header no group claims, goes to the first group.
--- groups = { { id, label, { "Header prefix", ... } }, ... }
 function UI.headerTabs(pane, y, w, key, entries, groups)
 	local buckets = {}
 	for i = 1, #groups do buckets[i] = {} end
@@ -1041,8 +1030,6 @@ local function envToggle(lbl, f, tip)
 	end }
 end
 
--- Extra object flags (Instagib, No grab, raw bits): Mod Studio keeps these and
--- writes them into the exported .tbm, since scripts can't set them in game.
 local function flagToggle(def)
 	return { kind = "toggle", label = def.title, tip = def.tip,
 		get = function() return MS.primary and MS.hasFlagBits(MS.objFlags(MS.primary), def.bits) or false end,

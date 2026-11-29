@@ -480,9 +480,6 @@ local function applyOp(drag, op)
 
 		local comp
 		if (it.pivot) then
-			-- The game puts the part's centre at pivot + R * (pos - pivot). Keep
-			-- the centre where the preview shows it (moved by op.move, turned in
-			-- place) and work out the stored pos that gives that centre.
 			local q = it.pivot
 			local centre = V.add(q, M.apply(it.R, V.sub(it.pos, q)))
 			local want = op.move and V.add(centre, op.move) or centre
@@ -501,8 +498,6 @@ local function applyOp(drag, op)
 	if (items.joint) then
 		local it = items.joint
 		local np = op.move and V.add(it.pos, op.move) or it.pos
-		-- Turned body parts that pivot on this joint would swing with it, so
-		-- give them a stored pos that keeps their centre where it is.
 		local keep = {}
 		for b, o in pairs(MS.bodies[it.p] or {}) do
 			if (MS.BODY_PIVOT[b] == it.j and o.pos_x) then
@@ -562,9 +557,6 @@ local function snapMoveDelta(drag, d, axes)
 	local worldFrame = drag.worldFrame
 	local kind = drag.ctx and drag.ctx.kind
 	if (kind == "body" or kind == "joint" or kind == "player") then
-		-- Fighter parts snap the distance moved, not the position: their
-		-- centres rarely sit on the grid, so snapping the position made them
-		-- leap to the nearest grid line as soon as the drag started.
 		local out = V.copy(d)
 		for k = 1, 3 do
 			if (axes[k]) then out[k] = MS.round(out[k], step) end
@@ -674,11 +666,6 @@ function MS.tickHeld(drag, mx, my)
 	applyOp(drag, { move = d })
 end
 
--- ---------------------------------------------------------------------------
--- Drag log (Settings > Editing > Write a drag log; off by default).
--- Appends to data/script/modstudio/draglog.txt: every 3D click, every body or
--- joint drag, where it should land and where the game actually put it.
--- ---------------------------------------------------------------------------
 MS.DRAG_LOG = "modstudio/draglog.txt"
 local function dlog(s)
 	if (not MS.settings.dragLog) then return end
@@ -710,9 +697,6 @@ end
 function MS.beginDrag(handle, x, y, ctx)
 	ctx = ctx or MS.gizmoContext()
 	if (not ctx) then dlog("drag refused: no gizmo target (nothing selected for the open tab)"); return false end
-	-- Uke is placed around his head, so moving his head moves all of him, and
-	-- Tori and Uke share one fighter, so it can't be undone on his body without
-	-- bending Tori. Moving the head on Tori gives both the same change cleanly.
 	if (ctx.kind == "body" and ctx.b == 0 and ctx.W and not isIdentity(ctx.W)
 		and (handle.type == "axis" or handle.type == "plane" or handle.type == "free" or handle.type == "direct")) then
 		MS.toast("Uke turns around his head, so move the head on Tori - both fighters share one body")
@@ -753,7 +737,6 @@ function MS.beginDrag(handle, x, y, ctx)
 	if (handle.type == "axis" or handle.type == "saxis") then
 		drag.axis = M.col(A, handle.k)
 		drag.t0 = ro and lineRayParam(drag.pivot0, drag.axis, ro, rd)
-		-- Where the axis lies on screen, for when the 3D ray can't be used.
 		local okA, ax0, ay0 = pcall(get_screen_pos, drag.pivot0[1], drag.pivot0[2], drag.pivot0[3])
 		local tip = V.add(drag.pivot0, drag.axis)
 		local okB, ax1, ay1 = pcall(get_screen_pos, tip[1], tip[2], tip[3])
@@ -839,8 +822,6 @@ function MS.updateDrag(x, y)
 		if (drag.fake) then
 			t, drag.t0 = ((x - drag.x0) * drag.fake[1] + (y - drag.y0) * drag.fake[2]) / drag.ppu, 0
 		elseif (not drag.t0 or drag.screenAxis) then
-			-- The 3D ray missed at the start (axis pointing at the camera, or
-			-- off screen): measure the drag along the axis as drawn on screen.
 			local sa = drag.sAxis
 			local l2 = sa and (sa[1] * sa[1] + sa[2] * sa[2]) or 0
 			if (l2 > 4) then
@@ -1003,7 +984,6 @@ function MS.endDrag()
 			end
 			if (MS.settings.symmetry) then
 				if (pd.kind == "body") then MS.mirrorBody(pd.p, pd.i, true) else MS.mirrorJoint(pd.p, pd.i, true) end
-				-- Say so, or the other side moving looks like a bug.
 				local other = pd.kind == "body" and MS.BODY_MIRROR[pd.i] or (pd.kind == "joint" and MS.JOINT_MIRROR[pd.i])
 				if (other) then
 					local names = pd.kind == "body" and MS.BODY_NAMES or MS.JOINT_NAMES
